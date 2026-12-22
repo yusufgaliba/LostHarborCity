@@ -1,12 +1,11 @@
 {
-  "version": 1,
-  "baseURL": "https://raw.githubusercontent.com/yusufgaliba/LostHarborCity/main/RemoteAssets/models",
+  "version": 2,
+  "baseURL": "https://raw.githubusercontent.com/yusufgaliba/LostHarborCity/main/LostHarborCity.swiftpm/GameAssets",
   "slots": {
     "player": "player.usdz",
     "npc_police": "npc_police.usdz",
     "npc_pool": [
-      "npc_civilian_01.usdz",
-      "npc_civilian_02.usdz"
+      "npc_01.usdz"
     ],
     "car_sedan": "car_sedan.usdz",
     "car_muscle": "car_muscle.usdz",

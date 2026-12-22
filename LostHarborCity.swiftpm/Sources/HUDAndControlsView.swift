@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import GameController
 import UniformTypeIdentifiers
 import simd
@@ -1015,6 +1016,76 @@ private struct FloatingVirtualJoystick: View {
     }
 }
 
+// MARK: - True UIKit Simultaneous Multi-Touch Surface (Zero Dropped Steer+Gas Touches on iPad)
+
+private final class MultiTouchCaptureUIView: UIView {
+    var onTouchUpdate: ((Bool, CGPoint, CGSize) -> Void)?
+    private var activeTouch: UITouch?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+        isExclusiveTouch = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if activeTouch == nil, let touch = touches.first {
+            activeTouch = touch
+            let pt = touch.location(in: self)
+            onTouchUpdate?(true, pt, bounds.size)
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = activeTouch, touches.contains(touch) {
+            let pt = touch.location(in: self)
+            onTouchUpdate?(true, pt, bounds.size)
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = activeTouch, touches.contains(touch) {
+            activeTouch = nil
+            onTouchUpdate?(false, .zero, bounds.size)
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = activeTouch, touches.contains(touch) {
+            activeTouch = nil
+            onTouchUpdate?(false, .zero, bounds.size)
+        }
+    }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil && activeTouch != nil {
+            activeTouch = nil
+            onTouchUpdate?(false, .zero, bounds.size)
+        }
+    }
+}
+
+private struct MultiTouchCaptureSurface: UIViewRepresentable {
+    let onTouchUpdate: (Bool, CGPoint, CGSize) -> Void
+
+    func makeUIView(context: Context) -> MultiTouchCaptureUIView {
+        let view = MultiTouchCaptureUIView()
+        view.onTouchUpdate = onTouchUpdate
+        return view
+    }
+
+    func updateUIView(_ uiView: MultiTouchCaptureUIView, context: Context) {
+        uiView.onTouchUpdate = onTouchUpdate
+    }
+}
+
 private struct HoldSteeringPaddle: View {
     enum Direction { case left, right }
     let direction: Direction
@@ -1024,30 +1095,26 @@ private struct HoldSteeringPaddle: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isPressed ? Color.orange.opacity(0.85) : Color.black.opacity(0.64))
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(isPressed ? Color.orange.opacity(0.92) : Color.black.opacity(0.68))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(isPressed ? 0.65 : 0.22), lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color.white.opacity(isPressed ? 0.85 : 0.26), lineWidth: 1.8)
                 )
             Image(systemName: direction == .left ? "chevron.left" : "chevron.right")
-                .font(.system(size: 28, weight: .black))
+                .font(.system(size: 32, weight: .black))
                 .foregroundStyle(isPressed ? .black : .white)
         }
-        .frame(width: 78, height: 74)
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !isPressed {
-                        isPressed = true
-                        onChange(1.0)
-                    }
+        .allowsHitTesting(false)
+        .overlay(
+            MultiTouchCaptureSurface { active, _, _ in
+                if active != isPressed {
+                    isPressed = active
+                    onChange(active ? 1.0 : 0.0)
                 }
-                .onEnded { _ in
-                    isPressed = false
-                    onChange(0.0)
-                }
+            }
         )
+        .frame(width: 92, height: 84)
     }
 }
 
@@ -1057,48 +1124,43 @@ private struct VirtualSteeringWheelView: View {
     @State private var isGrabbed = false
 
     var body: some View {
-        GeometryReader { geo in
-            let center = CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
-            ZStack {
-                Circle()
-                    .stroke(isGrabbed ? Color.orange : Color.white.opacity(0.68), lineWidth: 14)
-                    .background(Circle().fill(Color.black.opacity(0.45)))
-                // Top center racing marker
-                Rectangle()
-                    .fill(Color.orange)
-                    .frame(width: 8, height: 18)
-                    .offset(y: -64)
-                // Horizontal steering spoke
-                Rectangle()
-                    .fill(Color.white.opacity(0.55))
-                    .frame(width: 118, height: 10)
-                Circle()
-                    .fill(Color.black.opacity(0.88))
-                    .overlay(Circle().stroke(Color.orange, lineWidth: 2))
-                    .frame(width: 36, height: 36)
-            }
-            .rotationEffect(.degrees(wheelAngleDeg))
-            .contentShape(Circle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        isGrabbed = true
-                        let dx = value.location.x - center.x
-                        let dy = value.location.y - center.y
-                        let angleRad = atan2(dx, -dy) // 0 at 12 o'clock, + right, - left
-                        let clampedDeg = max(-110.0, min(110.0, Double(angleRad * 180.0 / .pi)))
-                        wheelAngleDeg = clampedDeg
-                        onSteer(Float(clampedDeg / 110.0))
-                    }
-                    .onEnded { _ in
-                        isGrabbed = false
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
-                            wheelAngleDeg = 0
-                        }
-                        onSteer(0)
-                    }
-            )
+        ZStack {
+            Circle()
+                .stroke(isGrabbed ? Color.orange : Color.white.opacity(0.68), lineWidth: 14)
+                .background(Circle().fill(Color.black.opacity(0.45)))
+            Rectangle()
+                .fill(Color.orange)
+                .frame(width: 8, height: 18)
+                .offset(y: -64)
+            Rectangle()
+                .fill(Color.white.opacity(0.55))
+                .frame(width: 118, height: 10)
+            Circle()
+                .fill(Color.black.opacity(0.88))
+                .overlay(Circle().stroke(Color.orange, lineWidth: 2))
+                .frame(width: 36, height: 36)
         }
+        .rotationEffect(.degrees(wheelAngleDeg))
+        .allowsHitTesting(false)
+        .overlay(
+            MultiTouchCaptureSurface { active, location, size in
+                if active {
+                    isGrabbed = true
+                    let dx = location.x - size.width * 0.5
+                    let dy = location.y - size.height * 0.5
+                    let angleRad = atan2(dx, -dy)
+                    let clampedDeg = max(-110.0, min(110.0, Double(angleRad * 180.0 / .pi)))
+                    wheelAngleDeg = clampedDeg
+                    onSteer(Float(clampedDeg / 110.0))
+                } else {
+                    isGrabbed = false
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
+                        wheelAngleDeg = 0
+                    }
+                    onSteer(0)
+                }
+            }
+        )
     }
 }
 
@@ -1138,21 +1200,22 @@ private struct ProgressivePedalView: View {
             }
             .padding(.bottom, 12)
         }
-        .frame(width: width, height: height)
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    // Touching lower = 0.65, dragging upward scales smoothly to 1.0 (progressive pedal feel!)
-                    let normFromBottom = Float(1.0 - (value.location.y / max(1, height)))
-                    let progressive = clampf(0.55 + normFromBottom * 0.55, 0.25, 1.0)
+        .allowsHitTesting(false)
+        .overlay(
+            MultiTouchCaptureSurface { active, location, size in
+                if active {
+                    let h = max(1.0, size.height)
+                    let normFromBottom = Float(1.0 - (location.y / h))
+                    let progressive = clampf(0.58 + normFromBottom * 0.50, 0.30, 1.0)
                     pressure = progressive
                     onChange(progressive)
-                }
-                .onEnded { _ in
+                } else {
                     pressure = 0
                     onChange(0)
                 }
+            }
         )
+        .frame(width: width, height: height)
     }
 }
 
@@ -1179,18 +1242,14 @@ private struct HoldActionCircleButton: View {
                 .fill(isHeld ? accent : Color.black.opacity(0.68))
                 .overlay(Circle().stroke(isHeld ? accent : Color.white.opacity(0.24), lineWidth: 1.5))
         )
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !isHeld {
-                        isHeld = true
-                        onChange(true)
-                    }
+        .allowsHitTesting(false)
+        .overlay(
+            MultiTouchCaptureSurface { active, _, _ in
+                if active != isHeld {
+                    isHeld = active
+                    onChange(active)
                 }
-                .onEnded { _ in
-                    isHeld = false
-                    onChange(false)
-                }
+            }
         )
     }
 }

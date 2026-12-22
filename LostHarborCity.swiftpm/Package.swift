@@ -13,8 +13,8 @@ let package = Package(
             name: "Lost Harbor City",
             targets: ["AppModule"],
             bundleIdentifier: "com.lostharbor.city",
-            displayVersion: "1.1",
-            bundleVersion: "2",
+            displayVersion: "1.2",
+            bundleVersion: "3",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [
@@ -22,8 +22,10 @@ let package = Package(
                 .phone
             ],
             supportedInterfaceOrientations: [
+                .landscapeRight,
                 .landscapeLeft,
-                .landscapeRight
+                .portrait,
+                .portraitUpsideDown(.when(deviceFamilies: [.pad]))
             ],
             appCategory: .actionGames
         )

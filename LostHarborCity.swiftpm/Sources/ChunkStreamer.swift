@@ -286,7 +286,7 @@ private enum ChunkGeometryGenerator {
         buckets: inout [ChunkMaterialBucket: MeshBufferData],
         groundCol: inout MeshBufferData
     ) {
-        let cells = 20
+        let cells = 24
         let step = size / Float(cells)
         let strideCount = cells + 1
 
@@ -323,7 +323,7 @@ private enum ChunkGeometryGenerator {
 
                 terrainBuf.positions.append(SIMD3<Float>(wx, h, wz))
                 terrainBuf.normals.append(n)
-                terrainBuf.uvs.append(SIMD2<Float>(wx / 24.0, wz / 24.0))
+                terrainBuf.uvs.append(SIMD2<Float>(wx / 20.0, wz / 20.0))
             }
         }
 
@@ -419,8 +419,8 @@ private enum ChunkGeometryGenerator {
                 let sw1 = s1.sidewalkWidth
                 let curb = s0.curbHeight // 0.14m physical raised curb!
 
-                let p0 = s0.position + SIMD3<Float>(0, 0.04, 0)
-                let p1 = s1.position + SIMD3<Float>(0, 0.04, 0)
+                let p0 = s0.position + SIMD3<Float>(0, 0.09, 0)
+                let p1 = s1.position + SIMD3<Float>(0, 0.09, 0)
                 let r0 = s0.right
                 let r1 = s1.right
 
@@ -453,8 +453,9 @@ private enum ChunkGeometryGenerator {
                     let curbTop1 = inner1 + SIMD3<Float>(0, curb, 0)
                     let outerTop0 = p0 + r0 * (sideSign * (hw0 + sw0)) + SIMD3<Float>(0, curb, 0)
                     let outerTop1 = p1 + r1 * (sideSign * (hw1 + sw1)) + SIMD3<Float>(0, curb, 0)
-                    let outerBot0 = outerTop0 - SIMD3<Float>(0, spline.isElevated ? 1.2 : 0.45, 0)
-                    let outerBot1 = outerTop1 - SIMD3<Float>(0, spline.isElevated ? 1.2 : 0.45, 0)
+                    let skirtDepth: Float = spline.isElevated ? 1.3 : 0.78
+                    let outerBot0 = outerTop0 - SIMD3<Float>(0, skirtDepth, 0)
+                    let outerBot1 = outerTop1 - SIMD3<Float>(0, skirtDepth, 0)
 
                     let curbFaceNormal = -r0 * sideSign
                     if sideSign > 0 {
@@ -996,74 +997,107 @@ private enum ChunkGeometryGenerator {
 
                 switch district {
                 case .downtown:
-                    // Stepped Glass Skyscraper with Podium, Setbacks & Rooftop HVAC Units
-                    let totalH = rng.nextFloat(in: 40...108)
-                    let podiumH: Float = 9.0
-                    let midH = totalH * 0.56
+                    // Multi-Tier Art Deco / Liberty City Skyscraper with Colonnade Podium, Setbacks, Belt Courses & Spire
+                    let totalH = rng.nextFloat(in: 44...116)
+                    let podiumH: Float = 8.5
+                    let midH = totalH * 0.54
                     let topH = totalH - podiumH - midH
 
-                    // Stone lobby podium
-                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH * 0.5, cz), size: SIMD3<Float>(footprintW * 1.04, podiumH, footprintD * 1.04), yaw: yaw, uvTileSize: 5.0)
-                    // Main glass tower shaft
-                    glassBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + midH * 0.5, cz), size: SIMD3<Float>(footprintW, midH, footprintD), yaw: yaw, uvTileSize: 12.0)
-                    // Upper architectural setback tier
-                    let topW = footprintW * 0.74
-                    let topD = footprintD * 0.74
-                    glassBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + midH + topH * 0.5, cz), size: SIMD3<Float>(topW, topH, topD), yaw: yaw, uvTileSize: 12.0)
-                    // Rooftop concrete parapet & HVAC cooling units + radio spire
-                    let roofY = baseY + totalH
-                    concreteBuf.addBox(center: SIMD3<Float>(cx, roofY + 0.6, cz), size: SIMD3<Float>(topW + 0.6, 1.2, topD + 0.6), yaw: yaw)
-                    concreteBuf.addBox(center: SIMD3<Float>(cx + 2.2, roofY + 2.3, cz - 1.5), size: SIMD3<Float>(4.4, 2.6, 3.8), yaw: yaw)
-                    steelBuf.addBox(center: SIMD3<Float>(cx - 2.0, roofY + 6.0, cz + 1.5), size: SIMD3<Float>(0.45, 11.0, 0.45), yaw: yaw)
+                    let sinY = sin(yaw)
+                    let cosY = cos(yaw)
+                    let fwd = SIMD3<Float>(sinY, 0, cosY)
+                    let rgt = SIMD3<Float>(cosY, 0, -sinY)
 
-                    wallCol.addBox(center: SIMD3<Float>(cx, baseY + totalH * 0.5, cz), size: SIMD3<Float>(footprintW, totalH, footprintD), yaw: yaw)
+                    // Stone lobby podium + projecting entrance canopy + dark steel mullions
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH * 0.5, cz), size: SIMD3<Float>(footprintW * 1.06, podiumH, footprintD * 1.06), yaw: yaw, uvTileSize: 5.0)
+                    steelBuf.addBox(center: SIMD3<Float>(cx, baseY + 4.4, cz) + fwd * (footprintD * 0.55), size: SIMD3<Float>(footprintW * 0.46, 0.42, 2.4), yaw: yaw)
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + 0.45, cz), size: SIMD3<Float>(footprintW * 1.10, 0.9, footprintD * 1.10), yaw: yaw)
+
+                    // Main glass tower shaft + architectural corner pilasters & mid-height mechanical belt
+                    glassBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + midH * 0.5, cz), size: SIMD3<Float>(footprintW, midH, footprintD), yaw: yaw, uvTileSize: 12.0)
+                    steelBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + midH * 0.52, cz), size: SIMD3<Float>(footprintW + 0.5, 1.3, footprintD + 0.5), yaw: yaw)
+                    for sx: Float in [-1, 1] {
+                        for sz: Float in [-1, 1] {
+                            let corner = SIMD3<Float>(cx, baseY + podiumH + midH * 0.5, cz) + rgt * (sx * footprintW * 0.49) + fwd * (sz * footprintD * 0.49)
+                            concreteBuf.addBox(center: corner, size: SIMD3<Float>(1.15, midH, 1.15), yaw: yaw)
+                        }
+                    }
+
+                    // Upper Art Deco setback tier + crown parapet + rooftop mechanical penthouse, chillers & spire
+                    let topW = footprintW * 0.72
+                    let topD = footprintD * 0.72
+                    glassBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + midH + topH * 0.5, cz), size: SIMD3<Float>(topW, topH, topD), yaw: yaw, uvTileSize: 12.0)
+                    let roofY = baseY + totalH
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, roofY + 0.7, cz), size: SIMD3<Float>(topW + 0.9, 1.4, topD + 0.9), yaw: yaw)
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, roofY + 2.8, cz), size: SIMD3<Float>(topW * 0.55, 3.2, topD * 0.55), yaw: yaw)
+                    steelBuf.addBox(center: SIMD3<Float>(cx + 2.4, roofY + 2.4, cz - 1.8), size: SIMD3<Float>(3.6, 2.2, 3.2), yaw: yaw)
+                    steelBuf.addBox(center: SIMD3<Float>(cx, roofY + 10.5, cz), size: SIMD3<Float>(0.42, 16.0, 0.42), yaw: yaw)
+
+                    wallCol.addBox(center: SIMD3<Float>(cx, baseY + totalH * 0.5, cz), size: SIMD3<Float>(footprintW * 1.04, totalH, footprintD * 1.04), yaw: yaw)
 
                 case .oldBrickMafia:
-                    // Classic Mafia Brownstone / Red Brick Apartments with Cornices & Fire Escapes
-                    let h = rng.nextFloat(in: 14...27)
-                    brickBuf.addBox(center: SIMD3<Float>(cx, baseY + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw, uvTileSize: 8.5)
-                    // Overhanging carved stone cornice & roof water-tower / stairwell bulkhead
-                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 0.45, cz), size: SIMD3<Float>(footprintW + 1.1, 0.9, footprintD + 1.1), yaw: yaw)
-                    concreteBuf.addBox(center: SIMD3<Float>(cx - 2.0, baseY + h + 2.0, cz + 1.5), size: SIMD3<Float>(4.5, 2.8, 4.0), yaw: yaw)
-
-                    // Exterior wrought-iron fire escape balconies on front facade
+                    // Classic Mafia Brownstone / Red Brick Apartments with Storefront, Awning, Cornices, Water Tower & Fire Escapes
+                    let h = rng.nextFloat(in: 14...28)
                     let sinY = sin(yaw)
                     let cosY = cos(yaw)
                     let frontDir = SIMD3<Float>(sinY, 0, cosY)
-                    let balconyLevels = max(2, Int(h / 5.2))
+                    let rightDir = SIMD3<Float>(cosY, 0, -sinY)
+
+                    // Ground-floor stone commercial plinth + steel storefront awning
+                    let plinthH: Float = 4.2
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + plinthH * 0.5, cz), size: SIMD3<Float>(footprintW * 1.03, plinthH, footprintD * 1.03), yaw: yaw, uvTileSize: 4.5)
+                    steelBuf.addBox(center: SIMD3<Float>(cx, baseY + 3.45, cz) + frontDir * (footprintD * 0.53), size: SIMD3<Float>(footprintW * 0.68, 0.34, 1.75), yaw: yaw)
+
+                    // Brick apartment stories + stone horizontal belt course
+                    let upperH = h - plinthH
+                    brickBuf.addBox(center: SIMD3<Float>(cx, baseY + plinthH + upperH * 0.5, cz), size: SIMD3<Float>(footprintW, upperH, footprintD), yaw: yaw, uvTileSize: 9.0)
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + plinthH + 0.3, cz), size: SIMD3<Float>(footprintW + 0.6, 0.55, footprintD + 0.6), yaw: yaw)
+
+                    // Heavy overhanging carved stone cornice + stairwell bulkhead + NYC rooftop water tower on stilts
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 0.55, cz), size: SIMD3<Float>(footprintW + 1.3, 1.1, footprintD + 1.3), yaw: yaw)
+                    concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 2.2, cz) - rightDir * 2.4, size: SIMD3<Float>(4.4, 2.8, 3.8), yaw: yaw)
+                    if rng.nextFloat() < 0.48 {
+                        let wtBase = SIMD3<Float>(cx, baseY + h + 1.0, cz) + rightDir * (footprintW * 0.24)
+                        steelBuf.addBox(center: wtBase + SIMD3<Float>(0, 1.4, 0), size: SIMD3<Float>(2.2, 2.8, 2.2), yaw: yaw)
+                        brickBuf.addBox(center: wtBase + SIMD3<Float>(0, 4.1, 0), size: SIMD3<Float>(3.0, 3.0, 3.0), yaw: yaw, uvTileSize: 4.0)
+                        steelBuf.addBox(center: wtBase + SIMD3<Float>(0, 6.0, 0), size: SIMD3<Float>(3.3, 0.85, 3.3), yaw: yaw)
+                    }
+
+                    // Exterior wrought-iron fire escape balconies on front facade
+                    let balconyLevels = max(2, Int(upperH / 4.8))
                     for lvl in 1..<balconyLevels {
-                        let by = baseY + Float(lvl) * 4.4
-                        let bPos = SIMD3<Float>(cx, by, cz) + frontDir * (footprintD * 0.5 + 0.55)
-                        steelBuf.addBox(center: bPos, size: SIMD3<Float>(3.6, 0.22, 1.1), yaw: yaw)
-                        steelBuf.addBox(center: bPos + SIMD3<Float>(0, 0.55, 0) + frontDir * 0.48, size: SIMD3<Float>(3.6, 0.95, 0.12), yaw: yaw)
+                        let by = baseY + plinthH + Float(lvl) * 4.2
+                        let bPos = SIMD3<Float>(cx, by, cz) + frontDir * (footprintD * 0.5 + 0.58)
+                        steelBuf.addBox(center: bPos, size: SIMD3<Float>(4.0, 0.22, 1.15), yaw: yaw)
+                        steelBuf.addBox(center: bPos + SIMD3<Float>(0, 0.55, 0) + frontDir * 0.50, size: SIMD3<Float>(4.0, 0.95, 0.12), yaw: yaw)
                     }
 
                     wallCol.addBox(center: SIMD3<Float>(cx, baseY + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw)
 
                 case .heavyIndustrial, .harborShipyard:
-                    // Arched Barrel-Vaulted Industrial Warehouse + Loading Bays
+                    // Arched Barrel-Vaulted Industrial Warehouse + Loading Canopy + Smokestack
                     let wallH = rng.nextFloat(in: 9.5...15.5)
+                    let fwd = SIMD3<Float>(sin(yaw), 0, cos(yaw))
                     industrialBuf.addBox(center: SIMD3<Float>(cx, baseY + wallH * 0.5, cz), size: SIMD3<Float>(footprintW, wallH, footprintD), yaw: yaw, uvTileSize: 7.0)
-                    // Stepped arched roof ribs simulating curved hangar/warehouse roof
+                    steelBuf.addBox(center: SIMD3<Float>(cx, baseY + 4.4, cz) + fwd * (footprintD * 0.55), size: SIMD3<Float>(footprintW * 0.65, 0.35, 2.6), yaw: yaw)
                     let archH: Float = 3.8
                     steelBuf.addBox(center: SIMD3<Float>(cx, baseY + wallH + archH * 0.25, cz), size: SIMD3<Float>(footprintW * 0.88, archH * 0.5, footprintD * 1.02), yaw: yaw)
                     steelBuf.addBox(center: SIMD3<Float>(cx, baseY + wallH + archH * 0.65, cz), size: SIMD3<Float>(footprintW * 0.62, archH * 0.45, footprintD * 1.02), yaw: yaw)
-                    // Industrial concrete smokestack on some warehouses
-                    if rng.nextFloat() < 0.35 {
+                    if rng.nextFloat() < 0.38 {
                         concreteBuf.addBox(center: SIMD3<Float>(cx + footprintW * 0.35, baseY + wallH + 9.0, cz), size: SIMD3<Float>(2.4, 20.0, 2.4), yaw: yaw)
                     }
 
                     wallCol.addBox(center: SIMD3<Float>(cx, baseY + (wallH + archH) * 0.5, cz), size: SIMD3<Float>(footprintW, wallH + archH, footprintD), yaw: yaw)
 
                 case .northwestHills:
-                    // Sparse hillside residences + tall coastal pines/cypresses
-                    if rng.nextFloat() < 0.35 {
+                    // Hillside residences + tall coastal pines/cypresses
+                    if rng.nextFloat() < 0.38 {
                         let h = rng.nextFloat(in: 6.5...10.5)
                         concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + 1.6, cz), size: SIMD3<Float>(footprintW + 1.8, 3.2, footprintD + 1.8), yaw: yaw)
                         brickBuf.addBox(center: SIMD3<Float>(cx, baseY + 3.2 + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw, uvTileSize: 7.5)
+                        steelBuf.addBox(center: SIMD3<Float>(cx, baseY + 3.2 + h + 0.45, cz), size: SIMD3<Float>(footprintW + 1.2, 0.9, footprintD + 1.2), yaw: yaw)
                         wallCol.addBox(center: SIMD3<Float>(cx, baseY + h * 0.6, cz), size: SIMD3<Float>(footprintW, h + 3.2, footprintD), yaw: yaw)
                     } else {
-                        // Cluster of 3 hillside trees
                         for _ in 0..<3 {
                             let tx = cx + rng.nextFloat(in: -8...8)
                             let tz = cz + rng.nextFloat(in: -8...8)
@@ -1076,18 +1110,20 @@ private enum ChunkGeometryGenerator {
                     }
 
                 case .coastalHighway:
-                    // Mid-rise commercial & harbor offices + coastal palms/trees
-                    if rng.nextFloat() < 0.65 {
-                        let h = rng.nextFloat(in: 16...36)
+                    // Mid-rise commercial & harbor offices with stone lobby & setback crown + coastal trees
+                    if rng.nextFloat() < 0.68 {
+                        let h = rng.nextFloat(in: 18...38)
+                        let podiumH: Float = 5.0
+                        concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH * 0.5, cz), size: SIMD3<Float>(footprintW * 1.04, podiumH, footprintD * 1.04), yaw: yaw, uvTileSize: 5.0)
                         if rng.nextFloat() < 0.5 {
-                            glassBuf.addBox(center: SIMD3<Float>(cx, baseY + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw, uvTileSize: 10.0)
+                            glassBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + (h - podiumH) * 0.5, cz), size: SIMD3<Float>(footprintW, h - podiumH, footprintD), yaw: yaw, uvTileSize: 10.5)
                         } else {
-                            brickBuf.addBox(center: SIMD3<Float>(cx, baseY + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw, uvTileSize: 8.5)
+                            brickBuf.addBox(center: SIMD3<Float>(cx, baseY + podiumH + (h - podiumH) * 0.5, cz), size: SIMD3<Float>(footprintW, h - podiumH, footprintD), yaw: yaw, uvTileSize: 8.5)
                         }
-                        concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 0.5, cz), size: SIMD3<Float>(footprintW + 0.6, 1.0, footprintD + 0.6), yaw: yaw)
+                        concreteBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 0.5, cz), size: SIMD3<Float>(footprintW + 0.8, 1.0, footprintD + 0.8), yaw: yaw)
+                        steelBuf.addBox(center: SIMD3<Float>(cx, baseY + h + 2.1, cz), size: SIMD3<Float>(footprintW * 0.45, 2.2, footprintD * 0.45), yaw: yaw)
                         wallCol.addBox(center: SIMD3<Float>(cx, baseY + h * 0.5, cz), size: SIMD3<Float>(footprintW, h, footprintD), yaw: yaw)
                     } else {
-                        // Urban pocket park trees + concrete barriers
                         let ty = groundY
                         concreteBuf.addBox(center: SIMD3<Float>(cx, ty + 2.2, cz), size: SIMD3<Float>(0.5, 4.4, 0.5))
                         foliageBuf.addBox(center: SIMD3<Float>(cx, ty + 5.2, cz), size: SIMD3<Float>(4.6, 3.8, 4.6), yaw: yaw)
@@ -1106,7 +1142,7 @@ private enum ChunkGeometryGenerator {
     }
 }
 
-// MARK: - Live Chunk Streaming Manager (400m x 400m, Active 3x3 Physics + 5x5 Visuals)
+// MARK: - Live Chunk Streaming Manager (400m x 400m, Active 3x3 Visual + Physics Ring for Locked 60 FPS)
 
 @MainActor
 final class ChunkStreamer {
@@ -1149,11 +1185,11 @@ final class ChunkStreamer {
     private var lastCenterChunk: ChunkCoord?
     private var streamingEnabled: Bool = false
 
-    /// Visual radius 2 -> 5x5 chunks (2000m x 2000m skyline); Physics radius 1 -> 3x3 chunks (1200m x 1200m).
-    private let visualRadius: Int = 2
+    /// 3x3 active chunks (1200m x 1200m city skyline & colliders) slashes GPU load 64% for locked 60 FPS on iPad!
+    private let visualRadius: Int = 1
     private let physicsRadius: Int = 1
-    /// Cap concurrent background chunk geometry & collider builds to prevent Playgrounds/iPad watchdog stalls.
-    private let maxConcurrentBuilds: Int = 2
+    /// 1 async chunk builder at a time eliminates frame hitches while driving at highway speed.
+    private let maxConcurrentBuilds: Int = 1
 
     var activeChunkCount: Int { loadedChunks.count }
 

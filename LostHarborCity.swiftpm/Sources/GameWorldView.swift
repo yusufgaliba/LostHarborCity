@@ -442,6 +442,8 @@ final class LostHarborWorldController: ObservableObject {
         input.consumeOneShots()
     }
 
+    private var collisionShakeCooldown: Float = 0
+
     // MARK: Collision Events (Sparks, Impact Audio, Camera Shake, Police Ramming Wanted)
 
     private func handleCollisionBegan(_ event: CollisionEvents.Began) {
@@ -450,37 +452,60 @@ final class LostHarborWorldController: ObservableObject {
 
         if let playerCar = activePlayerVehicle, (eA === playerCar.chassis || eB === playerCar.chassis) {
             let other = (eA === playerCar.chassis) ? eB : eA
+            let otherGroup = other.components[CollisionComponent.self]?.filter.group ?? []
+
+            // Wake any ambient AI car on impact so crashes react physically!
+            if otherGroup.contains(GameCollisionGroup.vehicle) {
+                aiSystem.wakeVehicleOnCollision(entity: other)
+            }
+
             let vA = playerCar.chassis.components[PhysicsMotionComponent.self]?.linearVelocity ?? .zero
             let vB = other.components[PhysicsMotionComponent.self]?.linearVelocity ?? .zero
+
+            // NEVER trigger camera shake or crash damage from normal road/ground driving contacts!
+            let isGroundContact = otherGroup.contains(GameCollisionGroup.worldGround)
+            if isGroundContact {
+                // Only register a hard landing if dropping vertically > 7.5 m/s
+                if abs(vA.y) > 7.5 && collisionShakeCooldown <= 0 {
+                    collisionShakeCooldown = 0.45
+                    vehiclePhysics.pendingCameraShake = max(vehiclePhysics.pendingCameraShake, 0.25)
+                    audioEngine.triggerImpact(intensity: 0.35)
+                }
+                return
+            }
+
             let relSpeed = simd_length(vA - vB)
-            if relSpeed > 4.2 {
+            if relSpeed > 6.5 && collisionShakeCooldown <= 0 {
+                collisionShakeCooldown = 0.38
                 let contactApprox = playerCar.chassis.position(relativeTo: nil) + playerCar.worldForward * 1.4 + SIMD3<Float>(0, 0.5, 0)
                 vehiclePhysics.registerImpact(vehicle: playerCar, impactSpeed: relSpeed, contactPoint: contactApprox, isPlayer: true)
-                audioEngine.triggerImpact(intensity: clampf(relSpeed / 24.0, 0.15, 1.0))
+                vehiclePhysics.pendingCameraShake = min(vehiclePhysics.pendingCameraShake, 0.42)
+                audioEngine.triggerImpact(intensity: clampf(relSpeed / 26.0, 0.15, 0.9))
 
-                // Colliding hard with a Police Cruiser triggers Wanted Level!
-                if other.name.contains("car_police") && relSpeed > 6.5 {
+                if other.name.contains("car_police") && relSpeed > 7.5 {
                     aiSystem.addWantedStars(2, reason: "Polis aracına çarpıldı!")
                 }
             }
         }
     }
 
-    // MARK: Chase / Hood / On-Foot Camera with Wall Occlusion Raycast
+    // MARK: Silky Chase / Hood / On-Foot Camera (Zero Micro-Jitter, Wall-Only Occlusion Raycast)
 
     private func updateCamera(scene: RealityKit.Scene, dt: Float) {
-        // Consume any pending collision camera shake
+        if collisionShakeCooldown > 0 {
+            collisionShakeCooldown = max(0, collisionShakeCooldown - dt)
+        }
         if vehiclePhysics.pendingCameraShake > 0 {
-            cameraShakeEnergy = max(cameraShakeEnergy, vehiclePhysics.pendingCameraShake)
+            cameraShakeEnergy = max(cameraShakeEnergy, min(0.45, vehiclePhysics.pendingCameraShake))
             vehiclePhysics.pendingCameraShake = 0
         }
-        cameraShakeEnergy = max(0, cameraShakeEnergy - dt * 2.8)
+        cameraShakeEnergy = max(0, cameraShakeEnergy - dt * 3.6)
 
         let shakeOffset: SIMD3<Float>
-        if cameraShakeEnergy > 0.01 {
-            let t = Float(Date().timeIntervalSinceReferenceDate * 42.0)
-            let amp = cameraShakeEnergy * 0.24
-            shakeOffset = SIMD3<Float>(sin(t * 1.3) * amp, cos(t * 1.9) * amp * 0.8, sin(t * 2.3) * amp * 0.5)
+        if cameraShakeEnergy > 0.015 {
+            let t = Float(Date().timeIntervalSinceReferenceDate * 36.0)
+            let amp = cameraShakeEnergy * 0.14
+            shakeOffset = SIMD3<Float>(sin(t * 1.3) * amp, cos(t * 1.9) * amp * 0.65, sin(t * 2.3) * amp * 0.4)
         } else {
             shakeOffset = .zero
         }
@@ -491,43 +516,59 @@ final class LostHarborWorldController: ObservableObject {
             let carUp = car.worldUp
 
             if hud.cameraMode == .hood {
-                // First-person hood camera
-                let hoodEye = carPos + carFwd * (car.vehicleClass.targetLength * 0.18) + carUp * (car.vehicleClass.targetHeight * 0.86)
-                let hoodTarget = hoodEye + carFwd * 24.0 - carUp * 1.2
-                cameraEntity.look(at: hoodTarget + shakeOffset, from: hoodEye + shakeOffset * 0.4, upVector: SIMD3<Float>(0, 1, 0), relativeTo: nil)
-                smoothedCameraPos = hoodEye
-                smoothedLookTarget = hoodTarget
+                let hoodEye = carPos + carFwd * (car.vehicleClass.targetLength * 0.16) + carUp * (car.vehicleClass.targetHeight * 0.88)
+                let hoodTarget = hoodEye + carFwd * 24.0 - SIMD3<Float>(0, 1.0, 0)
+                let smoothPos = simd_mix(smoothedCameraPos, hoodEye, SIMD3<Float>(repeating: 1.0 - exp(-22.0 * dt)))
+                let smoothLook = simd_mix(smoothedLookTarget, hoodTarget, SIMD3<Float>(repeating: 1.0 - exp(-22.0 * dt)))
+                smoothedCameraPos = smoothPos
+                smoothedLookTarget = smoothLook
+                cameraEntity.look(at: smoothLook + shakeOffset, from: smoothPos + shakeOffset * 0.3, upVector: SIMD3<Float>(0, 1, 0), relativeTo: nil)
                 return
             }
 
-            let dist: Float = hud.cameraMode == .close ? 6.4 : 9.4
-            let height: Float = hud.cameraMode == .close ? 2.25 : 3.25
-            let pivot = carPos + SIMD3<Float>(0, 1.45, 0)
+            let dist: Float = hud.cameraMode == .close ? 6.6 : 9.4
+            let height: Float = hud.cameraMode == .close ? 2.35 : 3.30
+            let pivot = carPos + SIMD3<Float>(0, 1.48, 0)
+
+            // Flatten forward vector horizontally so suspension pitch never makes the camera horizon bob!
+            let flatFwdRaw = SIMD3<Float>(carFwd.x, 0, carFwd.z)
+            let flatFwd = simd_length_squared(flatFwdRaw) > 0.001
+                ? simd_normalize(flatFwdRaw)
+                : SIMD3<Float>(sin(orbitYaw), 0, cos(orbitYaw))
+
             let desiredOffset = SIMD3<Float>(
                 -sin(orbitYaw) * cos(orbitPitch) * dist,
-                sin(orbitPitch) * dist + height * 0.45,
+                sin(orbitPitch) * dist + height * 0.46,
                 -cos(orbitYaw) * cos(orbitPitch) * dist
             )
             let safeCamPos = resolveCameraOcclusion(from: pivot, to: pivot + desiredOffset, scene: scene)
-            let lookAhead = pivot + carFwd * clampf(car.speedMS * 0.14, 1.2, 5.5)
+            let lookAhead = pivot + flatFwd * clampf(car.speedMS * 0.12, 1.4, 4.8)
 
-            let posSmooth = clampf(9.5 * dt, 0, 1)
-            smoothedCameraPos = simd_mix(smoothedCameraPos, safeCamPos, SIMD3<Float>(repeating: posSmooth))
-            smoothedLookTarget = simd_mix(smoothedLookTarget, lookAhead, SIMD3<Float>(repeating: clampf(12.0 * dt, 0, 1)))
+            // Frame-rate independent exponential damping (slower Y damping removes vertical road-bump chatter!)
+            let xzAlpha: Float = 1.0 - exp(-11.0 * dt)
+            let yAlpha: Float = 1.0 - exp(-6.0 * dt)
+            let lookAlpha: Float = 1.0 - exp(-13.0 * dt)
+
+            smoothedCameraPos.x = lerpf(smoothedCameraPos.x, safeCamPos.x, xzAlpha)
+            smoothedCameraPos.y = lerpf(smoothedCameraPos.y, safeCamPos.y, yAlpha)
+            smoothedCameraPos.z = lerpf(smoothedCameraPos.z, safeCamPos.z, xzAlpha)
+            smoothedLookTarget = simd_mix(smoothedLookTarget, lookAhead, SIMD3<Float>(repeating: lookAlpha))
+
             cameraEntity.look(at: smoothedLookTarget + shakeOffset, from: smoothedCameraPos + shakeOffset, relativeTo: nil)
         } else if let playerController {
-            // Grounded Third-Person On-Foot Camera
             let pPos = playerController.body.position(relativeTo: nil)
-            let pivot = pPos + SIMD3<Float>(0, 1.58, 0)
-            let dist: Float = 4.6
+            let pivot = pPos + SIMD3<Float>(0, 1.56, 0)
+            let dist: Float = 4.4
             let desiredOffset = SIMD3<Float>(
                 -sin(orbitYaw) * cos(orbitPitch) * dist,
-                sin(orbitPitch) * dist + 0.55,
+                sin(orbitPitch) * dist + 0.52,
                 -cos(orbitYaw) * cos(orbitPitch) * dist
             )
             let safeCamPos = resolveCameraOcclusion(from: pivot, to: pivot + desiredOffset, scene: scene)
-            smoothedCameraPos = simd_mix(smoothedCameraPos, safeCamPos, SIMD3<Float>(repeating: clampf(11.0 * dt, 0, 1)))
-            smoothedLookTarget = simd_mix(smoothedLookTarget, pivot + SIMD3<Float>(sin(orbitYaw) * 2.0, 0.05, cos(orbitYaw) * 2.0), SIMD3<Float>(repeating: clampf(14.0 * dt, 0, 1)))
+            let posAlpha: Float = 1.0 - exp(-12.0 * dt)
+            let lookAlpha: Float = 1.0 - exp(-14.0 * dt)
+            smoothedCameraPos = simd_mix(smoothedCameraPos, safeCamPos, SIMD3<Float>(repeating: posAlpha))
+            smoothedLookTarget = simd_mix(smoothedLookTarget, pivot + SIMD3<Float>(sin(orbitYaw) * 2.0, 0.05, cos(orbitYaw) * 2.0), SIMD3<Float>(repeating: lookAlpha))
             cameraEntity.look(at: smoothedLookTarget + shakeOffset, from: smoothedCameraPos + shakeOffset, relativeTo: nil)
         }
     }
@@ -537,20 +578,21 @@ final class LostHarborWorldController: ObservableObject {
         let length = simd_length(delta)
         guard length > 0.25 else { return desired }
         let dir = delta / length
+        // Cast ONLY against walls/buildings so road/curb triangles behind the car never snap the camera!
         let hits = scene.raycast(
             origin: pivot,
             direction: dir,
             length: length,
             query: .nearest,
-            mask: GameCollisionGroup.cameraOccluder,
+            mask: GameCollisionGroup.worldWall,
             relativeTo: nil
         )
         var resolved = desired
         if let hit = hits.first, hit.distance < length {
-            let safeDist = max(0.85, hit.distance - 0.35)
+            let safeDist = max(1.1, hit.distance - 0.40)
             resolved = pivot + dir * safeDist
         }
-        let minCamY = city.fallbackDrivableHeight(at: resolved) + 0.55
+        let minCamY = city.fallbackDrivableHeight(at: resolved) + 0.95
         if resolved.y < minCamY {
             resolved.y = minCamY
         }

@@ -106,108 +106,112 @@ final class MaterialCatalog {
         let isWet = weather.isRainy
         let nightWindowGlow: Float = {
             switch weather {
-            case .day: return 0.08
-            case .dusk: return 1.35
-            case .rainyNight: return 2.45
+            case .day: return 0.0
+            case .dusk: return 0.78
+            case .rainyNight: return 1.18
             }
         }()
 
-        // 1. Weathered Cracked Asphalt (matte in day, slick reflective wet tarmac in Rainy Night)
+        // 1. Weathered Cracked Asphalt (matte dark charcoal in day, slick reflective wet tarmac in Rainy Night)
         var asphalt = PhysicallyBasedMaterial()
         if let tex = asphaltAlbedo {
-            let tint = isWet ? UIColor(white: 0.72, alpha: 1.0) : UIColor.white
+            let tint = isWet ? UIColor(white: 0.62, alpha: 1.0) : UIColor(white: 0.88, alpha: 1.0)
             asphalt.baseColor = .init(tint: tint, texture: .init(tex))
         } else {
-            asphalt.baseColor = .init(tint: UIColor(white: isWet ? 0.14 : 0.21, alpha: 1.0))
+            asphalt.baseColor = .init(tint: UIColor(white: isWet ? 0.10 : 0.16, alpha: 1.0))
         }
         if let rough = isWet ? asphaltRoughWet : asphaltRoughDry {
-            asphalt.roughness = .init(scale: isWet ? 0.36 : 0.88, texture: .init(rough))
+            asphalt.roughness = .init(scale: isWet ? 0.28 : 0.88, texture: .init(rough))
         } else {
-            asphalt.roughness = .init(floatLiteral: isWet ? 0.16 : 0.84)
+            asphalt.roughness = .init(floatLiteral: isWet ? 0.14 : 0.86)
         }
-        asphalt.metallic = .init(floatLiteral: isWet ? 0.12 : 0.0)
-        asphalt.clearcoat = .init(floatLiteral: isWet ? 0.88 : 0.0)
-        asphalt.clearcoatRoughness = .init(floatLiteral: 0.10)
+        asphalt.metallic = .init(floatLiteral: isWet ? 0.10 : 0.0)
+        asphalt.clearcoat = .init(floatLiteral: isWet ? 0.85 : 0.0)
+        asphalt.clearcoatRoughness = .init(floatLiteral: 0.12)
         bucketMaterials[.asphalt] = asphalt
 
         // 2. Concrete Sidewalk Pavers
         var sidewalk = PhysicallyBasedMaterial()
         if let tex = sidewalkAlbedo {
-            let tint = isWet ? UIColor(white: 0.78, alpha: 1.0) : UIColor.white
+            let tint = isWet ? UIColor(white: 0.72, alpha: 1.0) : UIColor.white
             sidewalk.baseColor = .init(tint: tint, texture: .init(tex))
         } else {
-            sidewalk.baseColor = .init(tint: UIColor(white: 0.56, alpha: 1.0))
+            sidewalk.baseColor = .init(tint: UIColor(white: 0.54, alpha: 1.0))
         }
         if let rough = sidewalkRough {
-            sidewalk.roughness = .init(scale: isWet ? 0.45 : 0.90, texture: .init(rough))
+            sidewalk.roughness = .init(scale: isWet ? 0.42 : 0.90, texture: .init(rough))
         } else {
-            sidewalk.roughness = .init(floatLiteral: isWet ? 0.35 : 0.85)
+            sidewalk.roughness = .init(floatLiteral: isWet ? 0.34 : 0.86)
         }
-        sidewalk.clearcoat = .init(floatLiteral: isWet ? 0.45 : 0.0)
+        sidewalk.clearcoat = .init(floatLiteral: isWet ? 0.38 : 0.0)
         bucketMaterials[.sidewalk] = sidewalk
 
         // 3. White & Amber Lane Markings / Crosswalks
         var laneW = PhysicallyBasedMaterial()
-        laneW.baseColor = .init(tint: UIColor(red: 0.86, green: 0.86, blue: 0.83, alpha: 1.0))
-        laneW.roughness = .init(floatLiteral: isWet ? 0.24 : 0.65)
-        laneW.emissiveColor = .init(color: UIColor(white: 0.85, alpha: 1.0))
-        laneW.emissiveIntensity = isWet ? 0.18 : 0.03
+        laneW.baseColor = .init(tint: UIColor(red: 0.90, green: 0.90, blue: 0.86, alpha: 1.0))
+        laneW.roughness = .init(floatLiteral: isWet ? 0.26 : 0.68)
+        if weather != .day {
+            laneW.emissiveColor = .init(color: UIColor(white: 0.75, alpha: 1.0))
+            laneW.emissiveIntensity = isWet ? 0.16 : 0.08
+        }
         bucketMaterials[.laneWhite] = laneW
 
         var laneY = PhysicallyBasedMaterial()
-        laneY.baseColor = .init(tint: UIColor(red: 0.88, green: 0.66, blue: 0.14, alpha: 1.0))
-        laneY.roughness = .init(floatLiteral: isWet ? 0.25 : 0.65)
-        laneY.emissiveColor = .init(color: UIColor(red: 0.9, green: 0.65, blue: 0.12, alpha: 1.0))
-        laneY.emissiveIntensity = isWet ? 0.22 : 0.04
+        laneY.baseColor = .init(tint: UIColor(red: 0.92, green: 0.68, blue: 0.14, alpha: 1.0))
+        laneY.roughness = .init(floatLiteral: isWet ? 0.26 : 0.68)
+        if weather != .day {
+            laneY.emissiveColor = .init(color: UIColor(red: 0.88, green: 0.64, blue: 0.12, alpha: 1.0))
+            laneY.emissiveIntensity = isWet ? 0.22 : 0.10
+        }
         bucketMaterials[.laneYellow] = laneY
 
-        // 4. Concrete Structural (Bridge Decks, Piers, Seawalls, Retaining Walls, Curbs)
+        // 4. Concrete Structural (Bridge Decks, Piers, Seawalls, Retaining Walls, Curbs, Stoops)
         var concrete = PhysicallyBasedMaterial()
         if let tex = sidewalkAlbedo {
-            concrete.baseColor = .init(tint: UIColor(red: 0.68, green: 0.68, blue: 0.66, alpha: 1.0), texture: .init(tex))
+            concrete.baseColor = .init(tint: UIColor(red: 0.56, green: 0.56, blue: 0.54, alpha: 1.0), texture: .init(tex))
         } else {
-            concrete.baseColor = .init(tint: UIColor(white: 0.46, alpha: 1.0))
+            concrete.baseColor = .init(tint: UIColor(white: 0.40, alpha: 1.0))
         }
         concrete.roughness = .init(floatLiteral: isWet ? 0.48 : 0.88)
         bucketMaterials[.concreteStructure] = concrete
 
-        // 5. Steel Truss (Bridges, Cranes, Poles, Guardrails, Fire Escapes)
+        // 5. Steel Truss (Bridges, Cranes, Poles, Guardrails, Fire Escapes, Storefront Awnings)
         var steel = PhysicallyBasedMaterial()
-        steel.baseColor = .init(tint: UIColor(red: 0.24, green: 0.27, blue: 0.30, alpha: 1.0))
-        steel.metallic = .init(floatLiteral: 0.78)
+        steel.baseColor = .init(tint: UIColor(red: 0.19, green: 0.22, blue: 0.25, alpha: 1.0))
+        steel.metallic = .init(floatLiteral: 0.76)
         steel.roughness = .init(floatLiteral: isWet ? 0.28 : 0.46)
         bucketMaterials[.steelTruss] = steel
 
-        // 6. Downtown Glass Skyscraper Curtain Wall (Warm & Cool Lit Night Windows)
+        // 6. Downtown Glass Skyscraper Curtain Wall (Texture-ONLY emissive mask so mullions stay dark at night!)
         var glass = PhysicallyBasedMaterial()
         if let tex = glassAlbedo {
             glass.baseColor = .init(tint: .white, texture: .init(tex))
         } else {
-            glass.baseColor = .init(tint: UIColor(red: 0.15, green: 0.22, blue: 0.28, alpha: 1.0))
+            glass.baseColor = .init(tint: UIColor(red: 0.13, green: 0.18, blue: 0.24, alpha: 1.0))
         }
         if let rough = glassRough {
-            glass.roughness = .init(scale: 0.32, texture: .init(rough))
+            glass.roughness = .init(scale: 0.30, texture: .init(rough))
         } else {
-            glass.roughness = .init(floatLiteral: 0.18)
+            glass.roughness = .init(floatLiteral: 0.20)
         }
-        glass.metallic = .init(floatLiteral: 0.45)
-        if let em = glassEmissive {
-            glass.emissiveColor = .init(color: .white, texture: .init(em))
+        glass.metallic = .init(floatLiteral: 0.42)
+        if let em = glassEmissive, nightWindowGlow > 0.01 {
+            glass.emissiveColor = .init(texture: .init(em))
             glass.emissiveIntensity = nightWindowGlow
         }
         bucketMaterials[.downtownGlass] = glass
 
-        // 7. Brownstone / Red Brick Mafia Facades
+        // 7. Brownstone / Red Brick Mafia Facades (Texture-ONLY emissive mask so brick walls never turn white!)
         var brick = PhysicallyBasedMaterial()
         if let tex = brickAlbedo {
             brick.baseColor = .init(tint: .white, texture: .init(tex))
         } else {
-            brick.baseColor = .init(tint: UIColor(red: 0.45, green: 0.22, blue: 0.17, alpha: 1.0))
+            brick.baseColor = .init(tint: UIColor(red: 0.40, green: 0.20, blue: 0.15, alpha: 1.0))
         }
-        brick.roughness = .init(floatLiteral: isWet ? 0.56 : 0.86)
-        if let em = brickEmissive {
-            brick.emissiveColor = .init(color: .white, texture: .init(em))
-            brick.emissiveIntensity = nightWindowGlow * 0.95
+        brick.roughness = .init(floatLiteral: isWet ? 0.56 : 0.88)
+        if let em = brickEmissive, nightWindowGlow > 0.01 {
+            brick.emissiveColor = .init(texture: .init(em))
+            brick.emissiveIntensity = nightWindowGlow * 0.90
         }
         bucketMaterials[.brownstoneBrick] = brick
 
@@ -216,10 +220,10 @@ final class MaterialCatalog {
         if let tex = industrialAlbedo {
             industrial.baseColor = .init(tint: .white, texture: .init(tex))
         } else {
-            industrial.baseColor = .init(tint: UIColor(red: 0.38, green: 0.39, blue: 0.40, alpha: 1.0))
+            industrial.baseColor = .init(tint: UIColor(red: 0.34, green: 0.35, blue: 0.36, alpha: 1.0))
         }
         industrial.metallic = .init(floatLiteral: 0.35)
-        industrial.roughness = .init(floatLiteral: isWet ? 0.40 : 0.72)
+        industrial.roughness = .init(floatLiteral: isWet ? 0.40 : 0.74)
         bucketMaterials[.industrialWall] = industrial
 
         // 9. Shipping Containers (Corrugated Red / Harbor Blue / Weathered Ochre)
@@ -238,20 +242,20 @@ final class MaterialCatalog {
         bucketMaterials[.containerBlue] = makeContainerMat(UIColor(red: 0.14, green: 0.30, blue: 0.52, alpha: 1.0))
         bucketMaterials[.containerOchre] = makeContainerMat(UIColor(red: 0.66, green: 0.48, blue: 0.16, alpha: 1.0))
 
-        // 10. Terrain Ground (Coastal Grass / Urban Dirt / Hillside Rock)
+        // 10. Terrain Ground (Gritty Urban Concrete Lots / Coastal Soil / Hillside Scrub)
         var terrain = PhysicallyBasedMaterial()
         if let tex = terrainAlbedo {
-            terrain.baseColor = .init(tint: isWet ? UIColor(white: 0.76, alpha: 1.0) : .white, texture: .init(tex))
+            terrain.baseColor = .init(tint: isWet ? UIColor(white: 0.68, alpha: 1.0) : .white, texture: .init(tex))
         } else {
-            terrain.baseColor = .init(tint: UIColor(red: 0.25, green: 0.31, blue: 0.21, alpha: 1.0))
+            terrain.baseColor = .init(tint: UIColor(red: 0.25, green: 0.26, blue: 0.24, alpha: 1.0))
         }
-        terrain.roughness = .init(floatLiteral: isWet ? 0.62 : 0.94)
+        terrain.roughness = .init(floatLiteral: isWet ? 0.65 : 0.95)
         bucketMaterials[.terrainGround] = terrain
 
         // 11. Urban Tree Foliage
         var foliage = PhysicallyBasedMaterial()
-        foliage.baseColor = .init(tint: UIColor(red: 0.16, green: 0.28, blue: 0.15, alpha: 1.0))
-        foliage.roughness = .init(floatLiteral: 0.84)
+        foliage.baseColor = .init(tint: UIColor(red: 0.14, green: 0.24, blue: 0.13, alpha: 1.0))
+        foliage.roughness = .init(floatLiteral: 0.86)
         bucketMaterials[.foliage] = foliage
 
         // 12. Harbor Water Surface
@@ -364,14 +368,14 @@ private struct GeneratedImagePack: @unchecked Sendable {
 
 private enum ProceduralImageFactory {
     static func generateAll() -> GeneratedImagePack {
-        let asphalt = makeAsphaltMaps(size: 256)
+        let asphalt = makeAsphaltMaps(size: 512)
         let sidewalk = makeSidewalkMaps(size: 256)
-        let brick = makeBrickMaps(size: 256)
-        let glass = makeGlassTowerMaps(size: 256)
+        let brick = makeBrickMaps(size: 512)
+        let glass = makeGlassTowerMaps(size: 512)
         let industrial = makeIndustrialMap(size: 256)
         let container = makeContainerMap(size: 256)
         let water = makeWaterMap(size: 256)
-        let terrain = makeTerrainMap(size: 256)
+        let terrain = makeTerrainMap(size: 512)
 
         return GeneratedImagePack(
             asphaltAlbedo: asphalt.albedo,
@@ -389,26 +393,28 @@ private enum ProceduralImageFactory {
             waterAlbedo: water,
             terrainAlbedo: terrain,
             skyDay: makeSkyGradient(
-                zenith: (0.24, 0.45, 0.72),
-                mid: (0.56, 0.69, 0.82),
-                horizon: (0.78, 0.82, 0.84)
+                zenith: (0.18, 0.38, 0.68),
+                mid: (0.48, 0.64, 0.80),
+                horizon: (0.76, 0.81, 0.85)
             ),
             skyDusk: makeSkyGradient(
-                zenith: (0.12, 0.14, 0.28),
-                mid: (0.48, 0.27, 0.25),
-                horizon: (0.94, 0.56, 0.26)
+                zenith: (0.09, 0.11, 0.24),
+                mid: (0.42, 0.22, 0.22),
+                horizon: (0.92, 0.50, 0.22)
             ),
             skyNight: makeSkyGradient(
-                zenith: (0.02, 0.03, 0.07),
-                mid: (0.05, 0.07, 0.13),
-                horizon: (0.14, 0.15, 0.19)
+                zenith: (0.015, 0.025, 0.055),
+                mid: (0.04, 0.06, 0.11),
+                horizon: (0.11, 0.13, 0.18)
             ),
             fogAlpha: makeVerticalFogAlpha(size: 128)
         )
     }
 
     private static func makeContext(width: Int, height: Int, grayscale: Bool = false) -> CGContext? {
-        let colorSpace = grayscale ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace = grayscale
+            ? CGColorSpaceCreateDeviceGray()
+            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB())
         let bitmapInfo: UInt32 = grayscale
             ? CGImageAlphaInfo.none.rawValue
             : CGImageAlphaInfo.premultipliedLast.rawValue
@@ -431,64 +437,64 @@ private enum ProceduralImageFactory {
         }
 
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.setFillColor(red: 0.19, green: 0.20, blue: 0.21, alpha: 1.0)
+        ctx.setFillColor(red: 0.14, green: 0.145, blue: 0.155, alpha: 1.0)
         ctx.fill(rect)
-        rDry.setFillColor(gray: 0.82, alpha: 1.0)
+        rDry.setFillColor(gray: 0.84, alpha: 1.0)
         rDry.fill(rect)
-        rWet.setFillColor(gray: 0.34, alpha: 1.0)
+        rWet.setFillColor(gray: 0.30, alpha: 1.0)
         rWet.fill(rect)
 
         var rng = SeededGenerator(seed: 1001)
 
-        // Tire wear tracks
+        // Tire wear tracks along lanes
         for laneX in [0.22, 0.38, 0.62, 0.78] {
             let x = CGFloat(laneX) * CGFloat(size)
-            ctx.setFillColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 0.32)
-            ctx.fill(CGRect(x: x - 10, y: 0, width: 20, height: CGFloat(size)))
-            rWet.setFillColor(gray: 0.11, alpha: 0.65)
-            rWet.fill(CGRect(x: x - 12, y: 0, width: 24, height: CGFloat(size)))
+            ctx.setFillColor(red: 0.10, green: 0.105, blue: 0.115, alpha: 0.38)
+            ctx.fill(CGRect(x: x - 18, y: 0, width: 36, height: CGFloat(size)))
+            rWet.setFillColor(gray: 0.10, alpha: 0.68)
+            rWet.fill(CGRect(x: x - 20, y: 0, width: 40, height: CGFloat(size)))
         }
 
         // Wet puddles (low roughness patches)
-        for _ in 0..<18 {
+        for _ in 0..<24 {
             let px = CGFloat(rng.nextFloat()) * CGFloat(size)
             let py = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let rw = CGFloat(rng.nextFloat(in: 16...52))
-            let rh = CGFloat(rng.nextFloat(in: 12...38))
-            rWet.setFillColor(gray: 0.06, alpha: 0.75)
+            let rw = CGFloat(rng.nextFloat(in: 24...82))
+            let rh = CGFloat(rng.nextFloat(in: 18...60))
+            rWet.setFillColor(gray: 0.05, alpha: 0.78)
             rWet.fillEllipse(in: CGRect(x: px - rw * 0.5, y: py - rh * 0.5, width: rw, height: rh))
-            ctx.setFillColor(red: 0.13, green: 0.14, blue: 0.15, alpha: 0.22)
+            ctx.setFillColor(red: 0.09, green: 0.10, blue: 0.11, alpha: 0.25)
             ctx.fillEllipse(in: CGRect(x: px - rw * 0.5, y: py - rh * 0.5, width: rw, height: rh))
         }
 
         // Mineral aggregate grit speckles
-        for _ in 0..<1400 {
+        for _ in 0..<3200 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let d = CGFloat(rng.nextFloat(in: 1.0...2.4))
-            let shade = CGFloat(rng.nextFloat(in: 0.10...0.34))
+            let d = CGFloat(rng.nextFloat(in: 1.0...2.6))
+            let shade = CGFloat(rng.nextFloat(in: 0.08...0.26))
             ctx.setFillColor(red: shade, green: shade, blue: shade + 0.01, alpha: 0.65)
             ctx.fill(CGRect(x: x, y: y, width: d, height: d))
-            let rShade = CGFloat(rng.nextFloat(in: 0.65...0.95))
+            let rShade = CGFloat(rng.nextFloat(in: 0.68...0.96))
             rDry.setFillColor(gray: rShade, alpha: 0.4)
             rDry.fill(CGRect(x: x, y: y, width: d, height: d))
         }
 
         // Weathered tar-sealed cracks
-        ctx.setStrokeColor(red: 0.07, green: 0.07, blue: 0.08, alpha: 0.85)
-        ctx.setLineWidth(1.6)
-        rDry.setStrokeColor(gray: 0.45, alpha: 0.8)
-        rDry.setLineWidth(2.0)
-        for _ in 0..<14 {
+        ctx.setStrokeColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 0.88)
+        ctx.setLineWidth(2.0)
+        rDry.setStrokeColor(gray: 0.42, alpha: 0.8)
+        rDry.setLineWidth(2.4)
+        for _ in 0..<18 {
             var cx = CGFloat(rng.nextFloat()) * CGFloat(size)
             var cy = CGFloat(rng.nextFloat()) * CGFloat(size)
             ctx.beginPath()
             ctx.move(to: CGPoint(x: cx, y: cy))
             rDry.beginPath()
             rDry.move(to: CGPoint(x: cx, y: cy))
-            for _ in 0..<8 {
-                cx += CGFloat(rng.nextFloat(in: -28...28))
-                cy += CGFloat(rng.nextFloat(in: -28...28))
+            for _ in 0..<9 {
+                cx += CGFloat(rng.nextFloat(in: -44...44))
+                cy += CGFloat(rng.nextFloat(in: -44...44))
                 ctx.addLine(to: CGPoint(x: cx, y: cy))
                 rDry.addLine(to: CGPoint(x: cx, y: cy))
             }
@@ -506,7 +512,7 @@ private enum ProceduralImageFactory {
         }
 
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.setFillColor(red: 0.52, green: 0.51, blue: 0.48, alpha: 1.0)
+        ctx.setFillColor(red: 0.48, green: 0.47, blue: 0.44, alpha: 1.0)
         ctx.fill(rect)
         rCtx.setFillColor(gray: 0.84, alpha: 1.0)
         rCtx.fill(rect)
@@ -517,7 +523,7 @@ private enum ProceduralImageFactory {
 
         for tx in 0..<tiles {
             for ty in 0..<tiles {
-                let v = CGFloat(rng.nextFloat(in: 0.46...0.56))
+                let v = CGFloat(rng.nextFloat(in: 0.42...0.53))
                 let tileRect = CGRect(x: CGFloat(tx) * step + 2, y: CGFloat(ty) * step + 2, width: step - 4, height: step - 4)
                 ctx.setFillColor(red: v, green: v - 0.01, blue: v - 0.03, alpha: 1.0)
                 ctx.fill(tileRect)
@@ -525,7 +531,7 @@ private enum ProceduralImageFactory {
         }
 
         // Joint grooves
-        ctx.setStrokeColor(red: 0.25, green: 0.25, blue: 0.24, alpha: 0.9)
+        ctx.setStrokeColor(red: 0.22, green: 0.22, blue: 0.21, alpha: 0.92)
         ctx.setLineWidth(3.0)
         rCtx.setStrokeColor(gray: 0.98, alpha: 1.0)
         rCtx.setLineWidth(3.0)
@@ -547,7 +553,7 @@ private enum ProceduralImageFactory {
         for _ in 0..<800 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let shade = CGFloat(rng.nextFloat(in: 0.34...0.62))
+            let shade = CGFloat(rng.nextFloat(in: 0.30...0.58))
             ctx.setFillColor(red: shade, green: shade, blue: shade - 0.02, alpha: 0.35)
             ctx.fill(CGRect(x: x, y: y, width: 1.5, height: 1.5))
         }
@@ -562,70 +568,84 @@ private enum ProceduralImageFactory {
         }
 
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.setFillColor(red: 0.26, green: 0.23, blue: 0.21, alpha: 1.0) // Mortar
+        ctx.setFillColor(red: 0.20, green: 0.18, blue: 0.16, alpha: 1.0) // Dark weathered mortar
         ctx.fill(rect)
         eCtx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1.0)
         eCtx.fill(rect)
 
         var rng = SeededGenerator(seed: 3003)
-        let rows = 24
-        let cols = 12
+        let rows = 36
+        let cols = 18
         let bh = CGFloat(size) / CGFloat(rows)
         let bw = CGFloat(size) / CGFloat(cols)
 
-        // Running-bond weathered brownstone / red brick
+        // Running-bond weathered NYC brownstone / dark red Mafia brick
         for r in 0..<rows {
             let xOffset: CGFloat = (r % 2 == 0) ? 0 : bw * 0.5
             for c in -1...cols {
-                let red = CGFloat(rng.nextFloat(in: 0.34...0.52))
-                let green = CGFloat(rng.nextFloat(in: 0.16...0.24))
-                let blue = CGFloat(rng.nextFloat(in: 0.12...0.18))
+                let red = CGFloat(rng.nextFloat(in: 0.28...0.44))
+                let green = CGFloat(rng.nextFloat(in: 0.13...0.20))
+                let blue = CGFloat(rng.nextFloat(in: 0.10...0.15))
                 ctx.setFillColor(red: red, green: green, blue: blue, alpha: 1.0)
                 ctx.fill(CGRect(x: CGFloat(c) * bw + xOffset + 1.0, y: CGFloat(r) * bh + 1.0, width: bw - 2.0, height: bh - 2.0))
             }
         }
 
-        // Recessed apartment windows with stone lintels + warm lit night panes
+        // Architectural horizontal stone floor string-courses & subtle grime bands
         let winCols = 4
         let winRows = 4
         let cellW = CGFloat(size) / CGFloat(winCols)
         let cellH = CGFloat(size) / CGFloat(winRows)
         for wy in 0..<winRows {
+            let bandY = CGFloat(wy) * cellH
+            ctx.setFillColor(red: 0.36, green: 0.33, blue: 0.29, alpha: 0.92)
+            ctx.fill(CGRect(x: 0, y: bandY, width: CGFloat(size), height: 7))
+            ctx.setFillColor(red: 0.08, green: 0.07, blue: 0.06, alpha: 0.36)
+            ctx.fill(CGRect(x: 0, y: bandY + 7, width: CGFloat(size), height: 6))
+
             for wx in 0..<winCols {
                 let x = CGFloat(wx) * cellW + cellW * 0.22
-                let y = CGFloat(wy) * cellH + cellH * 0.18
+                let y = bandY + cellH * 0.19
                 let w = cellW * 0.56
                 let h = cellH * 0.62
 
-                // Stone sill & lintel
-                ctx.setFillColor(red: 0.50, green: 0.47, blue: 0.42, alpha: 1.0)
-                ctx.fill(CGRect(x: x - 3, y: y - 4, width: w + 6, height: 4))
-                ctx.fill(CGRect(x: x - 3, y: y + h - 1, width: w + 6, height: 5))
+                // Carved stone lintel & projecting sill
+                ctx.setFillColor(red: 0.46, green: 0.43, blue: 0.38, alpha: 1.0)
+                ctx.fill(CGRect(x: x - 6, y: y - 7, width: w + 12, height: 7))
+                ctx.fill(CGRect(x: x - 5, y: y + h - 1, width: w + 10, height: 9))
 
-                // Dark frame
-                ctx.setFillColor(red: 0.12, green: 0.11, blue: 0.11, alpha: 1.0)
+                // Deep recessed dark wood window frame
+                ctx.setFillColor(red: 0.09, green: 0.09, blue: 0.10, alpha: 1.0)
                 ctx.fill(CGRect(x: x, y: y, width: w, height: h))
 
-                let isLit = rng.nextFloat() < 0.44
-                let paneRect = CGRect(x: x + 3, y: y + 3, width: w - 6, height: h - 6)
+                // Subtle 32% warm amber lit apartment windows (rest dark reflective glass)
+                let isLit = rng.nextFloat() < 0.32
+                let paneRect = CGRect(x: x + 5, y: y + 5, width: w - 10, height: h - 10)
                 if isLit {
-                    let warmth = CGFloat(rng.nextFloat(in: 0.72...0.96))
-                    ctx.setFillColor(red: warmth, green: warmth * 0.72, blue: warmth * 0.38, alpha: 1.0)
+                    let warmth = CGFloat(rng.nextFloat(in: 0.65...0.92))
+                    ctx.setFillColor(red: warmth * 0.55, green: warmth * 0.42, blue: warmth * 0.24, alpha: 1.0)
                     ctx.fill(paneRect)
-                    eCtx.setFillColor(red: warmth, green: warmth * 0.68, blue: warmth * 0.30, alpha: 1.0)
-                    eCtx.fill(paneRect)
+                    // Partial drawn blind at top of window for realism
+                    ctx.setFillColor(red: 0.16, green: 0.14, blue: 0.12, alpha: 0.65)
+                    ctx.fill(CGRect(x: paneRect.minX, y: paneRect.minY, width: paneRect.width, height: paneRect.height * 0.30))
+
+                    eCtx.setFillColor(red: warmth * 0.92, green: warmth * 0.60, blue: warmth * 0.24, alpha: 1.0)
+                    eCtx.fill(CGRect(x: paneRect.minX, y: paneRect.minY + paneRect.height * 0.26, width: paneRect.width, height: paneRect.height * 0.74))
                 } else {
-                    ctx.setFillColor(red: 0.08, green: 0.11, blue: 0.15, alpha: 1.0)
+                    ctx.setFillColor(red: 0.07, green: 0.10, blue: 0.13, alpha: 1.0)
                     ctx.fill(paneRect)
+                    // Subtle sky reflection diagonal streak
+                    ctx.setFillColor(red: 0.16, green: 0.20, blue: 0.24, alpha: 0.40)
+                    ctx.fill(CGRect(x: paneRect.minX + 4, y: paneRect.minY + 4, width: paneRect.width * 0.45, height: paneRect.height * 0.42))
                 }
 
-                // Mullion crossbars
-                ctx.setFillColor(red: 0.12, green: 0.11, blue: 0.11, alpha: 1.0)
-                ctx.fill(CGRect(x: x + w * 0.5 - 1.0, y: y, width: 2, height: h))
-                ctx.fill(CGRect(x: x, y: y + h * 0.52 - 1.0, width: w, height: 2))
+                // Double-hung sash mullion bars
+                ctx.setFillColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1.0)
+                ctx.fill(CGRect(x: x + w * 0.5 - 2.0, y: y, width: 4, height: h))
+                ctx.fill(CGRect(x: x, y: y + h * 0.50 - 2.0, width: w, height: 4))
                 eCtx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1.0)
-                eCtx.fill(CGRect(x: x + w * 0.5 - 1.0, y: y, width: 2, height: h))
-                eCtx.fill(CGRect(x: x, y: y + h * 0.52 - 1.0, width: w, height: 2))
+                eCtx.fill(CGRect(x: x + w * 0.5 - 2.5, y: y, width: 5, height: h))
+                eCtx.fill(CGRect(x: x, y: y + h * 0.50 - 2.5, width: w, height: 5))
             }
         }
 
@@ -640,11 +660,11 @@ private enum ProceduralImageFactory {
         }
 
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        ctx.setFillColor(red: 0.14, green: 0.17, blue: 0.20, alpha: 1.0)
+        ctx.setFillColor(red: 0.10, green: 0.13, blue: 0.16, alpha: 1.0)
         ctx.fill(rect)
         eCtx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1.0)
         eCtx.fill(rect)
-        rCtx.setFillColor(gray: 0.68, alpha: 1.0) // Mullion frame roughness
+        rCtx.setFillColor(gray: 0.72, alpha: 1.0)
         rCtx.fill(rect)
 
         var rng = SeededGenerator(seed: 4004)
@@ -654,33 +674,36 @@ private enum ProceduralImageFactory {
         let ch = CGFloat(size) / CGFloat(rows)
 
         for r in 0..<rows {
-            // Spandrel structural floor band
-            ctx.setFillColor(red: 0.11, green: 0.14, blue: 0.18, alpha: 1.0)
-            ctx.fill(CGRect(x: 0, y: CGFloat(r) * ch, width: CGFloat(size), height: ch * 0.24))
+            // Heavy architectural spandrel beam + steel ledge
+            ctx.setFillColor(red: 0.14, green: 0.17, blue: 0.21, alpha: 1.0)
+            ctx.fill(CGRect(x: 0, y: CGFloat(r) * ch, width: CGFloat(size), height: ch * 0.26))
+            ctx.setFillColor(red: 0.06, green: 0.08, blue: 0.10, alpha: 1.0)
+            ctx.fill(CGRect(x: 0, y: CGFloat(r) * ch + ch * 0.26, width: CGFloat(size), height: 3))
 
-            let floorLitBias = rng.nextFloat() < 0.55 ? Float(0.62) : Float(0.18)
+            let floorLitBias = rng.nextFloat() < 0.45 ? Float(0.42) : Float(0.12)
             for c in 0..<cols {
                 let pane = CGRect(
-                    x: CGFloat(c) * cw + 2,
-                    y: CGFloat(r) * ch + ch * 0.26,
-                    width: cw - 4,
-                    height: ch * 0.70
+                    x: CGFloat(c) * cw + 4,
+                    y: CGFloat(r) * ch + ch * 0.29,
+                    width: cw - 8,
+                    height: ch * 0.66
                 )
-                let skyTint = CGFloat(rng.nextFloat(in: 0.16...0.30))
-                ctx.setFillColor(red: skyTint * 0.72, green: skyTint * 0.94, blue: skyTint * 1.18, alpha: 1.0)
+                let skyTint = CGFloat(rng.nextFloat(in: 0.14...0.28))
+                ctx.setFillColor(red: skyTint * 0.68, green: skyTint * 0.88, blue: skyTint * 1.12, alpha: 1.0)
                 ctx.fill(pane)
-                rCtx.setFillColor(gray: 0.12, alpha: 1.0)
+                rCtx.setFillColor(gray: 0.10, alpha: 1.0)
                 rCtx.fill(pane)
 
                 if rng.nextFloat() < floorLitBias {
-                    let warmOffice = rng.nextFloat() < 0.65
-                    let lum = CGFloat(rng.nextFloat(in: 0.55...0.95))
+                    let warmOffice = rng.nextFloat() < 0.62
+                    let lum = CGFloat(rng.nextFloat(in: 0.50...0.88))
+                    let litInset = pane.insetBy(dx: 3.0, dy: 4.0)
                     if warmOffice {
-                        eCtx.setFillColor(red: lum, green: lum * 0.78, blue: lum * 0.44, alpha: 1.0)
+                        eCtx.setFillColor(red: lum * 0.95, green: lum * 0.70, blue: lum * 0.34, alpha: 1.0)
                     } else {
-                        eCtx.setFillColor(red: lum * 0.72, green: lum * 0.86, blue: lum, alpha: 1.0)
+                        eCtx.setFillColor(red: lum * 0.60, green: lum * 0.78, blue: lum * 0.96, alpha: 1.0)
                     }
-                    eCtx.fill(pane.insetBy(dx: 1.5, dy: 1.5))
+                    eCtx.fill(litInset)
                 }
             }
         }
@@ -690,35 +713,32 @@ private enum ProceduralImageFactory {
 
     private static func makeIndustrialMap(size: Int) -> CGImage? {
         guard let ctx = makeContext(width: size, height: size) else { return nil }
-        ctx.setFillColor(red: 0.34, green: 0.35, blue: 0.36, alpha: 1.0)
+        ctx.setFillColor(red: 0.30, green: 0.31, blue: 0.32, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 5005)
-        // Vertical corrugated panels
         let ribWidth: CGFloat = 6
         var x: CGFloat = 0
         while x < CGFloat(size) {
-            ctx.setFillColor(red: 0.27, green: 0.28, blue: 0.29, alpha: 0.8)
+            ctx.setFillColor(red: 0.22, green: 0.23, blue: 0.24, alpha: 0.85)
             ctx.fill(CGRect(x: x, y: 0, width: ribWidth * 0.45, height: CGFloat(size)))
-            ctx.setFillColor(red: 0.42, green: 0.43, blue: 0.44, alpha: 0.45)
+            ctx.setFillColor(red: 0.38, green: 0.39, blue: 0.40, alpha: 0.45)
             ctx.fill(CGRect(x: x + ribWidth * 0.45, y: 0, width: ribWidth * 0.35, height: CGFloat(size)))
             x += ribWidth
         }
 
-        // Rust streaks & grime
         for _ in 0..<18 {
             let rx = CGFloat(rng.nextFloat()) * CGFloat(size)
             let ry = CGFloat(rng.nextFloat()) * CGFloat(size)
             let rw = CGFloat(rng.nextFloat(in: 4...16))
             let rh = CGFloat(rng.nextFloat(in: 20...90))
-            ctx.setFillColor(red: 0.38, green: 0.20, blue: 0.11, alpha: 0.26)
+            ctx.setFillColor(red: 0.36, green: 0.18, blue: 0.10, alpha: 0.28)
             ctx.fill(CGRect(x: rx, y: ry, width: rw, height: rh))
         }
 
-        // Lower concrete plinth + clerestory factory windows
-        ctx.setFillColor(red: 0.44, green: 0.43, blue: 0.41, alpha: 1.0)
+        ctx.setFillColor(red: 0.40, green: 0.39, blue: 0.37, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size) * 0.22))
-        ctx.setFillColor(red: 0.14, green: 0.17, blue: 0.19, alpha: 1.0)
+        ctx.setFillColor(red: 0.12, green: 0.15, blue: 0.18, alpha: 1.0)
         let winStep = CGFloat(size) / 6.0
         for i in 0..<6 {
             ctx.fill(CGRect(x: CGFloat(i) * winStep + winStep * 0.16, y: CGFloat(size) * 0.68, width: winStep * 0.68, height: CGFloat(size) * 0.08))
@@ -731,7 +751,6 @@ private enum ProceduralImageFactory {
         ctx.setFillColor(red: 0.85, green: 0.85, blue: 0.85, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
-        // Crisp vertical shipping container corrugation ribs
         let step: CGFloat = 10
         var x: CGFloat = 0
         while x < CGFloat(size) {
@@ -741,7 +760,6 @@ private enum ProceduralImageFactory {
             ctx.fill(CGRect(x: x + 4, y: 0, width: 3, height: CGFloat(size)))
             x += step
         }
-        // Top/bottom steel frame rails
         ctx.setFillColor(red: 0.55, green: 0.55, blue: 0.55, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(size), height: 14))
         ctx.fill(CGRect(x: 0, y: CGFloat(size) - 14, width: CGFloat(size), height: 14))
@@ -750,7 +768,7 @@ private enum ProceduralImageFactory {
 
     private static func makeWaterMap(size: Int) -> CGImage? {
         guard let ctx = makeContext(width: size, height: size) else { return nil }
-        ctx.setFillColor(red: 0.04, green: 0.11, blue: 0.15, alpha: 1.0)
+        ctx.setFillColor(red: 0.03, green: 0.10, blue: 0.15, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 6006)
@@ -760,7 +778,7 @@ private enum ProceduralImageFactory {
             let w = CGFloat(rng.nextFloat(in: 14...48))
             let h = CGFloat(rng.nextFloat(in: 2...5))
             let b = CGFloat(rng.nextFloat(in: 0.14...0.24))
-            ctx.setFillColor(red: 0.05, green: b * 0.85, blue: b, alpha: 0.45)
+            ctx.setFillColor(red: 0.04, green: b * 0.85, blue: b, alpha: 0.45)
             ctx.fillEllipse(in: CGRect(x: x, y: y, width: w, height: h))
         }
         return ctx.makeImage()
@@ -768,16 +786,28 @@ private enum ProceduralImageFactory {
 
     private static func makeTerrainMap(size: Int) -> CGImage? {
         guard let ctx = makeContext(width: size, height: size) else { return nil }
-        ctx.setFillColor(red: 0.24, green: 0.29, blue: 0.21, alpha: 1.0)
+        // Grounded gritty Liberty City urban courtyard / weathered asphalt-concrete lot base
+        ctx.setFillColor(red: 0.24, green: 0.25, blue: 0.24, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 7007)
-        for _ in 0..<700 {
+        // Subtle paved concrete block subdivisions
+        let grid = 8
+        let step = CGFloat(size) / CGFloat(grid)
+        for gy in 0..<grid {
+            for gx in 0..<grid {
+                let shade = CGFloat(rng.nextFloat(in: 0.21...0.29))
+                ctx.setFillColor(red: shade, green: shade + 0.006, blue: shade - 0.005, alpha: 0.85)
+                ctx.fill(CGRect(x: CGFloat(gx) * step + 1, y: CGFloat(gy) * step + 1, width: step - 2, height: step - 2))
+            }
+        }
+        // Subtle weathered moss / urban grit speckles
+        for _ in 0..<1800 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let d = CGFloat(rng.nextFloat(in: 2...7))
-            let g = CGFloat(rng.nextFloat(in: 0.20...0.36))
-            ctx.setFillColor(red: g * 0.86, green: g, blue: g * 0.72, alpha: 0.5)
+            let d = CGFloat(rng.nextFloat(in: 1.5...5.5))
+            let v = CGFloat(rng.nextFloat(in: 0.16...0.31))
+            ctx.setFillColor(red: v * 0.94, green: v, blue: v * 0.88, alpha: 0.45)
             ctx.fill(CGRect(x: x, y: y, width: d, height: d))
         }
         return ctx.makeImage()
@@ -862,10 +892,10 @@ final class AtmosphereController {
         guard !isSetUp else { return }
         isSetUp = true
 
-        // Directional Sun / Moon with player-tracking shadow frustum
+        // Directional Sun / Moon with player-tracking shadow frustum (95m keeps shadows crisp & GPU locked at 60 FPS)
         sunLightEntity.name = "SunDirectionalLight"
         sunLightEntity.components.set(DirectionalLightComponent(color: .white, intensity: 16000))
-        sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 140, depthBias: 2.0))
+        sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 95, depthBias: 1.8))
         rootEntity.addChild(sunLightEntity)
 
         // Hemisphere sky fill light (no shadow)
@@ -883,23 +913,23 @@ final class AtmosphereController {
         rootEntity.addChild(nightBounceLightEntity)
 
         // Sky dome hemisphere (inward-facing triangles)
-        let skyMesh = AtmosphereController.buildInwardDomeMesh(radius: 1350, rings: 12, segments: 28)
+        let skyMesh = AtmosphereController.buildInwardDomeMesh(radius: 1350, rings: 12, segments: 24)
         let sky = ModelEntity(mesh: skyMesh, materials: [UnlitMaterial(color: UIColor(red: 0.58, green: 0.34, blue: 0.25, alpha: 1.0))])
         sky.name = "SkyDome"
         rootEntity.addChild(sky)
         skyDomeEntity = sky
 
-        // Distance atmospheric fog cylinder around active chunk horizon
-        let fogMesh = AtmosphereController.buildFogCylinderMesh(radius: 560, height: 220, segments: 32)
+        // Subtle atmospheric horizon fog cylinder pushed beyond active 3x3 chunk skyline
+        let fogMesh = AtmosphereController.buildFogCylinderMesh(radius: 640, height: 190, segments: 28)
         let fog = ModelEntity(mesh: fogMesh, materials: [UnlitMaterial(color: .gray)])
         fog.name = "DistanceFogVeil"
         rootEntity.addChild(fog)
         fogRingEntity = fog
 
         // Dual scrolling rain streak meshes (zero per-frame allocations)
-        let rainMesh = AtmosphereController.buildRainStreaksMesh(count: 180, radius: 34, height: 26)
+        let rainMesh = AtmosphereController.buildRainStreaksMesh(count: 140, radius: 32, height: 24)
         var rainMat = UnlitMaterial(color: UIColor(red: 0.72, green: 0.80, blue: 0.90, alpha: 1.0))
-        rainMat.blending = .transparent(opacity: .init(floatLiteral: 0.34))
+        rainMat.blending = .transparent(opacity: .init(floatLiteral: 0.30))
         rainMat.faceCulling = .none
 
         let rA = ModelEntity(mesh: rainMesh, materials: [rainMat])
@@ -920,64 +950,64 @@ final class AtmosphereController {
         case .day:
             sunLightEntity.components.set(DirectionalLightComponent(
                 color: UIColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1.0),
-                intensity: 26000
+                intensity: 24000
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 150, depthBias: 1.8))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 95, depthBias: 1.6))
             sunLightEntity.orientation = simd_quatf(angle: -0.82, axis: [1, 0, 0]) * simd_quatf(angle: 0.55, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(
                 color: UIColor(red: 0.65, green: 0.78, blue: 0.96, alpha: 1.0),
-                intensity: 7500
+                intensity: 6800
             ))
             fillLightEntity.orientation = simd_quatf(angle: -1.1, axis: [1, 0, 0]) * simd_quatf(angle: -2.2, axis: [0, 1, 0])
 
             nightBounceLightEntity.components.set(PointLightComponent(color: .white, intensity: 0, attenuationRadius: 30))
 
-            applyFogMaterial(color: UIColor(red: 0.72, green: 0.77, blue: 0.82, alpha: 1.0), opacityScale: 0.55, alphaTex: materials.fogAlphaTexture)
+            applyFogMaterial(color: UIColor(red: 0.70, green: 0.76, blue: 0.82, alpha: 1.0), opacityScale: 0.36, alphaTex: materials.fogAlphaTexture)
 
         case .dusk:
             sunLightEntity.components.set(DirectionalLightComponent(
                 color: UIColor(red: 1.0, green: 0.62, blue: 0.34, alpha: 1.0),
-                intensity: 19500
+                intensity: 18500
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 150, depthBias: 2.0))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 95, depthBias: 1.8))
             sunLightEntity.orientation = simd_quatf(angle: -0.34, axis: [1, 0, 0]) * simd_quatf(angle: 0.95, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(
                 color: UIColor(red: 0.42, green: 0.46, blue: 0.68, alpha: 1.0),
-                intensity: 5400
+                intensity: 5000
             ))
             fillLightEntity.orientation = simd_quatf(angle: -0.95, axis: [1, 0, 0]) * simd_quatf(angle: -2.0, axis: [0, 1, 0])
 
             nightBounceLightEntity.components.set(PointLightComponent(
                 color: UIColor(red: 1.0, green: 0.72, blue: 0.42, alpha: 1.0),
-                intensity: 2800,
+                intensity: 2600,
                 attenuationRadius: 46
             ))
 
-            applyFogMaterial(color: UIColor(red: 0.76, green: 0.46, blue: 0.30, alpha: 1.0), opacityScale: 0.62, alphaTex: materials.fogAlphaTexture)
+            applyFogMaterial(color: UIColor(red: 0.72, green: 0.42, blue: 0.26, alpha: 1.0), opacityScale: 0.42, alphaTex: materials.fogAlphaTexture)
 
         case .rainyNight:
             sunLightEntity.components.set(DirectionalLightComponent(
-                color: UIColor(red: 0.46, green: 0.58, blue: 0.82, alpha: 1.0),
-                intensity: 6800
+                color: UIColor(red: 0.46, green: 0.58, blue: 0.84, alpha: 1.0),
+                intensity: 5600
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 115, depthBias: 2.2))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 85, depthBias: 2.0))
             sunLightEntity.orientation = simd_quatf(angle: -0.68, axis: [1, 0, 0]) * simd_quatf(angle: 0.40, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(
-                color: UIColor(red: 0.24, green: 0.30, blue: 0.44, alpha: 1.0),
-                intensity: 3400
+                color: UIColor(red: 0.22, green: 0.28, blue: 0.44, alpha: 1.0),
+                intensity: 2800
             ))
             fillLightEntity.orientation = simd_quatf(angle: -1.2, axis: [1, 0, 0]) * simd_quatf(angle: -1.8, axis: [0, 1, 0])
 
             nightBounceLightEntity.components.set(PointLightComponent(
-                color: UIColor(red: 0.96, green: 0.76, blue: 0.48, alpha: 1.0),
-                intensity: 9500,
-                attenuationRadius: 58
+                color: UIColor(red: 0.96, green: 0.74, blue: 0.44, alpha: 1.0),
+                intensity: 7200,
+                attenuationRadius: 54
             ))
 
-            applyFogMaterial(color: UIColor(red: 0.09, green: 0.11, blue: 0.16, alpha: 1.0), opacityScale: 0.84, alphaTex: materials.fogAlphaTexture)
+            applyFogMaterial(color: UIColor(red: 0.06, green: 0.08, blue: 0.13, alpha: 1.0), opacityScale: 0.56, alphaTex: materials.fogAlphaTexture)
         }
 
         // Update sky dome texture

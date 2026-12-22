@@ -178,6 +178,7 @@ final class AssetImporterManager {
         for (idx, url) in bundled.civilianNPCPool.enumerated() {
             if let asset = await loadNormalizedUSDZ(from: url, slotKey: "npc_pool_\(idx)", kind: .character, source: .bundled) {
                 loadedCivilianNPCPool.append(asset)
+                onAssetUpdated?("npc_pool", asset)
             }
         }
         for (catKey, urls) in bundled.buildingPools {
@@ -185,6 +186,7 @@ final class AssetImporterManager {
             for (idx, url) in urls.enumerated() {
                 if let asset = await loadNormalizedUSDZ(from: url, slotKey: "\(catKey)_\(idx)", kind: .building(targetHeight: targetH), source: .bundled) {
                     loadedBuildingPools[catKey, default: []].append(asset)
+                    onAssetUpdated?(catKey, asset)
                 }
             }
         }

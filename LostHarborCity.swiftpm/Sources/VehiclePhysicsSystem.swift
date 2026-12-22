@@ -159,17 +159,28 @@ final class VehicleActor: Identifiable {
         }
     }
 
+    private var currentPhysicsMode: PhysicsBodyMode = .dynamic
+
+    func setPhysicsMode(_ mode: PhysicsBodyMode) {
+        guard mode != currentPhysicsMode else { return }
+        currentPhysicsMode = mode
+        if var pb = chassis.components[PhysicsBodyComponent.self] {
+            pb.mode = mode
+            chassis.components.set(pb)
+        }
+    }
+
     private func setupPhysicsBody() {
         let w = vehicleClass.targetWidth
         let h = vehicleClass.targetHeight
         let l = vehicleClass.targetLength
         let mass = vehicleClass.massKg
 
-        // Raised lower hull box shape so chassis clears road & allows 4-wheel raycast suspension travel
-        let lowerHull = ShapeResource.generateBox(width: w * 0.94, height: h * 0.44, depth: l * 0.95)
-            .offsetBy(translation: SIMD3<Float>(0, h * 0.40, 0))
-        let cabinShape = ShapeResource.generateBox(width: w * 0.80, height: h * 0.36, depth: l * 0.48)
-            .offsetBy(translation: SIMD3<Float>(0, h * 0.76, -l * 0.04))
+        // Raised lower hull box shape with low friction so chassis clears road bumps & curbs without snagging or choking turns
+        let lowerHull = ShapeResource.generateBox(width: w * 0.90, height: h * 0.38, depth: l * 0.90)
+            .offsetBy(translation: SIMD3<Float>(0, h * 0.48, 0))
+        let cabinShape = ShapeResource.generateBox(width: w * 0.78, height: h * 0.34, depth: l * 0.46)
+            .offsetBy(translation: SIMD3<Float>(0, h * 0.80, -l * 0.04))
 
         chassis.components.set(CollisionComponent(
             shapes: [lowerHull, cabinShape],
@@ -180,25 +191,25 @@ final class VehicleActor: Identifiable {
             )
         ))
 
-        // Realistic automotive inertia tensor (boosted slightly for weighted GTA IV / Mafia feel)
-        let ix = (mass / 12.0) * (h * h + l * l) * 1.25
-        let iy = (mass / 12.0) * (w * w + l * l) * 1.32
-        let iz = (mass / 12.0) * (w * w + h * h) * 1.18
+        // Realistic automotive inertia tensor (balanced for responsive GTA IV / Mafia turn-in)
+        let ix = (mass / 12.0) * (h * h + l * l) * 1.15
+        let iy = (mass / 12.0) * (w * w + l * l) * 1.05
+        let iz = (mass / 12.0) * (w * w + h * h) * 1.12
 
         // Lowered center of mass yields grounded planted handling with natural body roll (never flips easily)
         let massProps = PhysicsMassProperties(
             mass: mass,
             inertia: SIMD3<Float>(ix, iy, iz),
-            centerOfMass: (position: SIMD3<Float>(0, 0.24, 0.06), orientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
+            centerOfMass: (position: SIMD3<Float>(0, 0.26, 0.06), orientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
         )
 
         var body = PhysicsBodyComponent(
             massProperties: massProps,
-            material: .generate(staticFriction: 0.35, dynamicFriction: 0.28, restitution: 0.08),
+            material: .generate(staticFriction: 0.08, dynamicFriction: 0.06, restitution: 0.06),
             mode: .dynamic
         )
-        body.linearDamping = 0.04
-        body.angularDamping = 0.72
+        body.linearDamping = 0.03
+        body.angularDamping = 0.42
         body.isContinuousCollisionDetectionEnabled = true
         chassis.components.set(body)
         chassis.components.set(PhysicsMotionComponent())
@@ -791,11 +802,11 @@ final class VehiclePhysicsSystem {
         vehicle.forwardSpeedMS = forwardSpeed
         vehicle.speedMS = speedMag
 
-        // Speed-sensitive steering (weighted GTA IV / Mafia turn-in, prevents twitchiness at highway speed)
-        let speedFactor = clampf(speedMag / 34.0, 0.0, 1.0)
-        let maxSteerAngle = lerpf(0.56, 0.19, speedFactor * 0.85)
+        // Responsive speed-sensitive steering (crisp turn-in at city speed, planted at highway speed)
+        let speedFactor = clampf(speedMag / 36.0, 0.0, 1.0)
+        let maxSteerAngle = lerpf(0.64, 0.25, speedFactor * 0.80)
         let targetSteer = -command.steer * maxSteerAngle // +steer = right = negative angle around +Y
-        let steerRate: Float = abs(command.steer) > 0.05 ? 6.2 : 8.5
+        let steerRate: Float = abs(command.steer) > 0.05 ? 11.5 : 13.0
         vehicle.smoothedSteer = lerpf(vehicle.smoothedSteer, targetSteer, clampf(steerRate * dt, 0, 1))
 
         // Automatic 5-speed transmission + RPM calculation
@@ -805,14 +816,15 @@ final class VehiclePhysicsSystem {
         let baseStiffness = vehicle.vehicleClass.suspensionStiffness * tuning.suspensionStiffnessScale
         let mass = vehicle.vehicleClass.massKg
         let criticalDamping = 2.0 * sqrt(baseStiffness * (mass * 0.25))
-        let bumpDamping = criticalDamping * 0.36
-        let reboundDamping = criticalDamping * 0.48
-        let maxSpringForce = mass * 9.81 * 1.38
+        let bumpDamping = criticalDamping * 0.42
+        let reboundDamping = criticalDamping * 0.56
+        let maxSpringForce = mass * 9.81 * 1.42
 
         // World Center of Mass for accurate contact point velocity
-        let comWorld = chassis.convert(position: SIMD3<Float>(0, 0.24, 0.06), to: nil)
+        let comWorld = chassis.convert(position: SIMD3<Float>(0, 0.26, 0.06), to: nil)
 
         var groundedCount = 0
+        var frontGroundedCount = 0
         var maxSlip: Float = 0
 
         // Pass 1: 4 Independent Wheel Raycasts (using drivableSurface mask so chassis NEVER blocks rays)
@@ -862,6 +874,9 @@ final class VehiclePhysicsSystem {
                 wheel.normalLoad = clampedForce
                 wheel.contactPointWorld = hitPoint
                 groundedCount += 1
+                if wheel.corner.isFront {
+                    frontGroundedCount += 1
+                }
 
                 // Apply suspension spring force at wheel world attachment -> produces authentic body roll, squat & dive!
                 let suspForceVec = hitNormal * clampedForce
@@ -875,7 +890,6 @@ final class VehiclePhysicsSystem {
         }
 
         // Pass 2: Anti-Roll Bar (Sway Bar) — controlled by live "Gövde Yatması" tuning slider!
-        // Higher bodyRollIntensity -> softer anti-roll bar -> heavier GTA IV boaty body roll into corners
         let rollBarFactor = 1.0 / max(0.45, tuning.bodyRollIntensity)
         let antiRollK = vehicle.vehicleClass.antiRollStiffness * rollBarFactor
 
@@ -923,25 +937,26 @@ final class VehiclePhysicsSystem {
 
                 let fz = wheel.normalLoad
                 // Peak friction coefficient D: modulated by weather, rear drift setting, and handbrake
-                var peakGrip: Float = 1.12 * weatherGrip
+                var peakGrip: Float = 1.24 * weatherGrip
                 if !wheel.corner.isFront {
                     peakGrip *= vehicle.vehicleClass.rearGripBias
-                    // Higher rearDriftFactor reduces rear lateral traction for controllable RWD oversteer
                     peakGrip /= clampf(0.65 + tuning.rearDriftFactor * 0.35, 0.65, 1.55)
                     if command.handbrake {
-                        peakGrip *= 0.30
+                        peakGrip *= 0.28
                     }
+                } else {
+                    // Slight front-axle bite bonus for authoritative steering turn-in
+                    peakGrip *= 1.15
                 }
 
                 // Pacejka Magic Formula lateral curve: F_y = -Fz * D * sin(C * atan(B * alpha))
                 let lateralForceMag: Float
-                if abs(vLong) < 1.8 && abs(vLat) < 1.2 {
-                    // Viscous low-speed grip prevents numerical sideways creep when parked
-                    lateralForceMag = clampf(-vLat * mass * 2.4, -fz * peakGrip, fz * peakGrip)
+                if abs(vLong) < 1.2 && abs(vLat) < 0.9 {
+                    lateralForceMag = clampf(-vLat * mass * 2.2, -fz * peakGrip, fz * peakGrip)
                     wheel.lateralSlip = 0
                 } else {
-                    let slipAngle = atan2(vLat, max(abs(vLong), 1.6))
-                    let stiffnessB: Float = wheel.corner.isFront ? 7.8 : 6.4
+                    let slipAngle = atan2(vLat, max(abs(vLong), 1.4))
+                    let stiffnessB: Float = wheel.corner.isFront ? 9.2 : 7.0
                     let shapeC: Float = 1.45
                     let muLat = peakGrip * sin(shapeC * atan(stiffnessB * slipAngle))
                     lateralForceMag = -fz * muLat
@@ -952,14 +967,14 @@ final class VehiclePhysicsSystem {
                 var longForceMag: Float = 0
                 if isReversing && wheel.isDriven {
                     if forwardSpeed > -14.0 {
-                        longForceMag -= (vehicle.vehicleClass.engineForce * 0.56 * tuning.enginePowerScale) / max(1, drivenWheelCount)
+                        longForceMag -= (vehicle.vehicleClass.engineForce * 0.60 * tuning.enginePowerScale) / max(1, drivenWheelCount)
                     }
                 } else if command.throttle > 0.02 && wheel.isDriven {
                     longForceMag += totalEngineForce / max(1, drivenWheelCount)
                 }
 
                 if isBraking {
-                    let brakePower: Float = wheel.corner.isFront ? 6800 : 4600
+                    let brakePower: Float = wheel.corner.isFront ? 7200 : 4800
                     let signV: Float = vLong >= 0 ? 1.0 : -1.0
                     longForceMag -= signV * brakePower * command.brakeReverse
                 }
@@ -978,12 +993,12 @@ final class VehiclePhysicsSystem {
                     if vehicle.isParked || (abs(vLong) < 0.45 && !vehicle.isPlayerControlled && !vehicle.hasAIDriver) {
                         longForceMag -= vLong * 2600
                     } else {
-                        longForceMag -= vLong * 42.0
+                        longForceMag -= vLong * 38.0
                     }
                 }
 
                 // Friction circle clamp (combined longitudinal + lateral traction envelope)
-                let maxTireForce = fz * (peakGrip * 1.08)
+                let maxTireForce = fz * (peakGrip * 1.12)
                 let combinedMag = hypot(longForceMag, lateralForceMag)
                 if combinedMag > maxTireForce && combinedMag > 1e-3 {
                     let scale = maxTireForce / combinedMag
@@ -1008,6 +1023,18 @@ final class VehiclePhysicsSystem {
             updateWheelVisualTransform(wheel)
         }
 
+        // Front-axle steering yaw assist (ensures crisp, authoritative left/right response at all speeds while preserving body roll & drift)
+        if frontGroundedCount > 0 && abs(vehicle.smoothedSteer) > 0.015 && abs(forwardSpeed) > 0.4 {
+            let dirSign: Float = forwardSpeed >= 0 ? 1.0 : -1.0
+            let speedGain = clampf(abs(forwardSpeed) / 9.0, 0.25, 1.0)
+            let desiredYawRate = vehicle.smoothedSteer * dirSign * 2.55 * speedGain
+            let currentYawRate = simd_dot(angVel, up)
+            let yawError = desiredYawRate - currentYawRate
+            let yawTorqueScale: Float = command.handbrake ? (mass * 2.9) : (mass * 2.2)
+            let yawTorque = clampf(yawError * yawTorqueScale, -mass * 4.8, mass * 4.8)
+            chassis.addTorque(up * yawTorque, relativeTo: nil)
+        }
+
         // Aerodynamic drag & downforce
         if speedMag > 2.0 {
             let dragMag = 0.42 * speedMag * speedMag
@@ -1029,6 +1056,19 @@ final class VehiclePhysicsSystem {
         }
 
         vehicle.tireSlipIntensity = lerpf(vehicle.tireSlipIntensity, speedMag > 4.5 ? maxSlip : 0, clampf(8.0 * dt, 0, 1))
+        vehicle.updateLightsAndDamageVFX(dt: dt)
+    }
+
+    /// Lightweight kinematic wheel spin & visual update for cruising ambient AI traffic (zero raycast cost!).
+    func animateWheelsKinematically(_ vehicle: VehicleActor, speedMS: Float, steerAngle: Float, dt: Float) {
+        vehicle.speedMS = abs(speedMS)
+        vehicle.forwardSpeedMS = speedMS
+        for wheel in vehicle.wheels {
+            wheel.steerAngle = wheel.corner.isFront ? steerAngle : 0.0
+            wheel.spinAngle += (speedMS / max(0.2, wheel.radius)) * dt
+            wheel.currentCompression = wheel.restLength * 0.45
+            updateWheelVisualTransform(wheel)
+        }
         vehicle.updateLightsAndDamageVFX(dt: dt)
     }
 

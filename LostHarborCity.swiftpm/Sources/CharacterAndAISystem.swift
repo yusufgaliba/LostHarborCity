@@ -15,7 +15,20 @@ final class HumanoidVisualRig {
     private var leftLegPivot = Entity()
     private var rightLegPivot = Entity()
 
+    private enum LocomotionClipState {
+        case none
+        case idle
+        case walk
+        case run
+    }
+
     private var customUSDZEntity: Entity?
+    private var animatedHostEntity: Entity?
+    private var idleAnimation: AnimationResource?
+    private var walkAnimation: AnimationResource?
+    private var runAnimation: AnimationResource?
+    private var activePlayback: AnimationPlaybackController?
+    private var currentClipState: LocomotionClipState = .none
     private var stridePhase: Float = 0
 
     init(coatColor: UIColor, pantsColor: UIColor, isPolice: Bool = false) {
@@ -134,26 +147,101 @@ final class HumanoidVisualRig {
         proceduralRoot.addChild(rightLegPivot)
     }
 
+    private func findAnimatedHost(in entity: Entity) -> Entity? {
+        if !entity.availableAnimations.isEmpty {
+            return entity
+        }
+        for child in entity.children {
+            if let found = findAnimatedHost(in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
     func applyCustomUSDZ(_ asset: NormalizedAsset) {
         customUSDZEntity?.removeFromParent()
+        animatedHostEntity = nil
+        idleAnimation = nil
+        walkAnimation = nil
+        runAnimation = nil
+        activePlayback = nil
+        currentClipState = .none
+
         let clone = asset.rootEntity.clone(recursive: true)
         customUSDZEntity = clone
         proceduralRoot.isEnabled = false
         root.addChild(clone)
 
-        // Auto-play first embedded skeletal animation clip if present in the USDZ
-        if let anim = clone.availableAnimations.first {
-            clone.playAnimation(anim.repeat())
+        // Locate the actual loaded USDZ entity that holds UsdSkel availableAnimations (child of AlignPivot)
+        if let host = findAnimatedHost(in: clone), let masterAnim = host.availableAnimations.first {
+            animatedHostEntity = host
+            let totalDuration = masterAnim.definition.duration
+
+            if totalDuration >= 3.8 {
+                // Bundled Rocketbox timeline: [0.00..2.65s] idle_breathe, [3.00..4.18s] in-place walk
+                let idleView = AnimationView(source: masterAnim.definition, trimStart: 0.0, trimEnd: 2.65)
+                let walkView = AnimationView(source: masterAnim.definition, trimStart: 3.00, trimEnd: 4.18, speed: 1.08)
+                let runView  = AnimationView(source: masterAnim.definition, trimStart: 3.00, trimEnd: 4.18, speed: 1.72)
+
+                idleAnimation = (try? AnimationResource.generate(with: idleView))?.repeat() ?? masterAnim.repeat()
+                walkAnimation = (try? AnimationResource.generate(with: walkView))?.repeat() ?? masterAnim.repeat()
+                runAnimation  = (try? AnimationResource.generate(with: runView))?.repeat() ?? masterAnim.repeat()
+            } else {
+                // Single-clip user-imported USDZ fallback
+                let loopClip = masterAnim.repeat()
+                idleAnimation = loopClip
+                walkAnimation = loopClip
+                runAnimation = loopClip
+            }
+
+            // Immediately enter relaxed breathing idle pose when already mounted in the live RealityKit scene
+            if host.scene != nil && host.isEnabledInHierarchy, let idle = idleAnimation {
+                activePlayback = host.playAnimation(idle, transitionDuration: 0.0)
+                currentClipState = .idle
+            }
         }
     }
 
     func animateLocomotion(speedMS: Float, isGrounded: Bool, dt: Float) {
         let normalized = clampf(speedMS / 6.5, 0, 1.15)
+        if let host = animatedHostEntity {
+            guard host.scene != nil && host.isEnabledInHierarchy else {
+                currentClipState = .none
+                activePlayback = nil
+                return
+            }
+
+            let desired: LocomotionClipState
+            if !isGrounded || speedMS > 4.2 {
+                desired = .run
+            } else if speedMS > 0.28 {
+                desired = .walk
+            } else {
+                desired = .idle
+            }
+
+            let needsRestart = (activePlayback?.isPlaying != true)
+            if desired != currentClipState || needsRestart {
+                let blendDur: TimeInterval = (currentClipState == .none || needsRestart) ? 0.0 : 0.18
+                currentClipState = desired
+                let clip: AnimationResource?
+                switch desired {
+                case .idle, .none: clip = idleAnimation
+                case .walk: clip = walkAnimation
+                case .run: clip = runAnimation
+                }
+                if let clip {
+                    activePlayback = host.playAnimation(clip, transitionDuration: blendDur)
+                }
+            }
+            return
+        }
+
         if customUSDZEntity != nil {
-            // Subtle stride bob for static/rigged USDZ characters
             if normalized > 0.05 && isGrounded {
                 stridePhase += dt * (4.5 + normalized * 7.5)
-                customUSDZEntity?.position.y = abs(sin(stridePhase)) * 0.05 * normalized
+                customUSDZEntity?.position.y = abs(sin(stridePhase)) * 0.04 * normalized
             } else {
                 customUSDZEntity?.position.y = 0
             }
@@ -167,7 +255,6 @@ final class HumanoidVisualRig {
             rightLegPivot.orientation = simd_quatf(angle: -swing, axis: [1, 0, 0])
             leftArmPivot.orientation = simd_quatf(angle: -swing * 0.78, axis: [1, 0, 0])
             rightArmPivot.orientation = simd_quatf(angle: swing * 0.78, axis: [1, 0, 0])
-            // Forward sprint lean & slight gait bounce
             torsoPivot.orientation = simd_quatf(angle: normalized * 0.14, axis: [1, 0, 0])
             torsoPivot.position.y = 0.88 + abs(sin(stridePhase)) * 0.045 * normalized
         } else if !isGrounded {
@@ -457,9 +544,10 @@ final class TrafficAndAISystem {
     private var nextPedID: Int = 1
     private var rng = SeededGenerator(seed: 202612)
 
-    private let targetTrafficCount = 16 // 14-20 active vehicles including police cruisers
-    private let targetPedCount = 28     // 25-35 active sidewalk pedestrians
+    private let targetTrafficCount = 14 // Balanced active traffic including 4 police cruisers for locked 60 FPS
+    private let targetPedCount = 18     // Active sidewalk pedestrians with skeletal animations
     private let desiredPoliceCount = 4
+    private var dynamicWakeTimers: [Int: Float] = [:]
 
     /// Asset lookup callbacks injected from AssetImporterManager / GitHub Sync
     var vehicleAssetProvider: ((VehicleClass) -> NormalizedAsset?)?
@@ -473,6 +561,14 @@ final class TrafficAndAISystem {
         self.vehiclePhysics = vehiclePhysics
         vehiclesRoot.name = "VehiclesRoot"
         pedestriansRoot.name = "PedestriansRoot"
+    }
+
+    /// Wakes a kinematically cruising AI vehicle into full dynamic 4-wheel physics when struck by the player.
+    func wakeVehicleOnCollision(entity: Entity) {
+        if let v = vehicles.first(where: { $0.chassis === entity && !$0.isPlayerControlled }) {
+            v.setPhysicsMode(.dynamic)
+            dynamicWakeTimers[v.id] = 4.5
+        }
     }
 
     // MARK: Initial Population Around Spawn Point
@@ -631,6 +727,8 @@ final class TrafficAndAISystem {
         let wasOccupied = vehicle.hasAIDriver
         let wasPolice = vehicle.vehicleClass == .policeCruiser
 
+        vehicle.setPhysicsMode(.dynamic)
+        dynamicWakeTimers.removeValue(forKey: vehicle.id)
         vehicle.isPlayerControlled = true
         vehicle.hasAIDriver = false
         vehicle.isParked = false
@@ -720,9 +818,22 @@ final class TrafficAndAISystem {
         var activePursuers = 0
         let maxPursuers = wantedStars == 0 ? 0 : (wantedStars == 1 ? 1 : (wantedStars == 2 ? 2 : 4))
 
-        // 1. Update All Non-Player Vehicles (AI Traffic + Parked + Pursuing Police)
+        // Tick down post-collision dynamic wake timers
+        if !dynamicWakeTimers.isEmpty {
+            for key in Array(dynamicWakeTimers.keys) {
+                let remaining = (dynamicWakeTimers[key] ?? 0) - dt
+                if remaining <= 0 {
+                    dynamicWakeTimers.removeValue(forKey: key)
+                } else {
+                    dynamicWakeTimers[key] = remaining
+                }
+            }
+        }
+
+        // 1. Update All Non-Player Vehicles (Hybrid Kinematic Cruising + Full Dynamic Pursuing / Collided / Nearby Parked)
         for v in vehicles {
             if v.isPlayerControlled {
+                v.setPhysicsMode(.dynamic)
                 if v.sirenActive { anyPoliceSiren = true }
                 continue
             }
@@ -731,8 +842,8 @@ final class TrafficAndAISystem {
             let distToPlayer = simd_distance(vPos, playerPosition)
 
             // Recycle far-away AI traffic cleanly ahead of the player
-            if distToPlayer > 440.0 && !v.isParked {
-                if let spawn = pickTrafficSpawn(near: playerPosition, minDist: 140, maxDist: 330) {
+            if distToPlayer > 390.0 && !v.isParked {
+                if let spawn = pickTrafficSpawn(near: playerPosition, minDist: 130, maxDist: 295) {
                     teleportVehicle(v, to: spawn.pos, yaw: spawn.yaw)
                     v.aiSplineIndex = spawn.splineIndex
                     v.aiSampleIndex = spawn.sampleIndex
@@ -740,6 +851,7 @@ final class TrafficAndAISystem {
                     v.aiLaneSign = spawn.laneSign
                     v.aiStuckTimer = 0
                     v.health = 1.0
+                    dynamicWakeTimers.removeValue(forKey: v.id)
                 }
                 continue
             }
@@ -760,24 +872,31 @@ final class TrafficAndAISystem {
                 anyPoliceSiren = true
             }
 
-            var cmd = VehicleDriveCommand()
-            if v.hasAIDriver {
-                if v.isPolicePursuing {
-                    closestPursuingPoliceDist = min(closestPursuingPoliceDist, distToPlayer)
-                    cmd = computePolicePursuitCommand(police: v, targetPos: playerPosition, targetVehicle: playerVehicle, dt: dt)
-                } else {
-                    cmd = computeSplineTrafficCommand(vehicle: v, playerPos: playerPosition, dt: dt)
-                }
-            } else {
-                // Parked car holds handbrake gently
-                cmd.handbrake = true
-            }
+            let isAwakeFromCrash = (dynamicWakeTimers[v.id] ?? 0) > 0
+            let needsFullPhysics = v.isPolicePursuing || isAwakeFromCrash || (!v.hasAIDriver && distToPlayer < 85.0)
 
-            // Full 4-wheel raycast physics for nearby active vehicles (<= 230m); lightweight coast beyond
-            if distToPlayer < 240.0 {
+            if needsFullPhysics {
+                v.setPhysicsMode(.dynamic)
+                var cmd = VehicleDriveCommand()
+                if v.hasAIDriver {
+                    if v.isPolicePursuing {
+                        closestPursuingPoliceDist = min(closestPursuingPoliceDist, distToPlayer)
+                        cmd = computePolicePursuitCommand(police: v, targetPos: playerPosition, targetVehicle: playerVehicle, dt: dt)
+                    } else {
+                        cmd = computeSplineTrafficCommand(vehicle: v, playerPos: playerPosition, dt: dt)
+                    }
+                } else {
+                    // Parked car holds handbrake gently
+                    cmd.handbrake = true
+                }
                 vehiclePhysics.stepVehicle(v, command: cmd, scene: scene, tuning: tuning, weather: weather, dt: dt)
             } else if v.hasAIDriver {
-                advanceDistantAIVehicleKinematically(v, dt: dt)
+                // Ambient cruising traffic runs kinematically along splines with live spinning/steering wheels (zero raycast cost -> 60 FPS!)
+                v.setPhysicsMode(.kinematic)
+                advanceAIVehicleKinematically(v, playerPos: playerPosition, dt: dt)
+            } else {
+                // Distant parked car sleeps kinematically until player approaches within 85m
+                v.setPhysicsMode(.kinematic)
             }
         }
 
@@ -977,18 +1096,20 @@ final class TrafficAndAISystem {
         return cmd
     }
 
-    private func advanceDistantAIVehicleKinematically(_ vehicle: VehicleActor, dt: Float) {
+    private func advanceAIVehicleKinematically(_ vehicle: VehicleActor, playerPos: SIMD3<Float>, dt: Float) {
         guard vehicle.aiSplineIndex < city.splines.count else { return }
         let spline = city.splines[vehicle.aiSplineIndex]
         let samples = spline.samples
         guard samples.count >= 2 else { return }
 
-        let targetSample = samples[max(0, min(samples.count - 1, vehicle.aiSampleIndex))]
-        let targetPt = targetSample.position + targetSample.right * (targetSample.roadHalfWidth * 0.48 * vehicle.aiLaneSign) + SIMD3<Float>(0, 0.30, 0)
         let pos = vehicle.chassis.position(relativeTo: nil)
-        let delta = targetPt - pos
-        let dist = simd_length(delta)
-        if dist < 12.0 {
+        let curIdx = max(0, min(samples.count - 1, vehicle.aiSampleIndex))
+        let targetSample = samples[curIdx]
+        let laneOffset = targetSample.roadHalfWidth * 0.48 * vehicle.aiLaneSign
+        let targetPt = targetSample.position + targetSample.right * laneOffset + SIMD3<Float>(0, 0.10, 0)
+
+        let flatDist = hypot(targetPt.x - pos.x, targetPt.z - pos.z)
+        if flatDist < 12.0 {
             if spline.isClosedLoop {
                 vehicle.aiSampleIndex = ((vehicle.aiSampleIndex + vehicle.aiDirection) % samples.count + samples.count) % samples.count
             } else {
@@ -1000,11 +1121,69 @@ final class TrafficAndAISystem {
                     vehicle.aiSampleIndex = next
                 }
             }
-        } else {
-            let dir = delta / dist
-            vehicle.chassis.position = pos + dir * (vehicle.aiTargetSpeedMS * dt)
-            vehicle.chassis.orientation = simd_quatf(angle: atan2(dir.x, dir.z), axis: [0, 1, 0])
         }
+
+        let aimIdx: Int
+        if spline.isClosedLoop {
+            aimIdx = ((vehicle.aiSampleIndex + vehicle.aiDirection) % samples.count + samples.count) % samples.count
+        } else {
+            aimIdx = max(0, min(samples.count - 1, vehicle.aiSampleIndex + vehicle.aiDirection))
+        }
+        let aimSample = samples[aimIdx]
+        let aimPt = aimSample.position + aimSample.right * (aimSample.roadHalfWidth * 0.48 * vehicle.aiLaneSign) + SIMD3<Float>(0, 0.10, 0)
+
+        let delta = aimPt - pos
+        let flatDelta = SIMD3<Float>(delta.x, 0, delta.z)
+        let flatLen = simd_length(flatDelta)
+        guard flatLen > 0.05 else {
+            vehiclePhysics.animateWheelsKinematically(vehicle, speedMS: 0, steerAngle: 0, dt: dt)
+            return
+        }
+
+        let dirXZ = flatDelta / flatLen
+        let fwd = vehicle.worldForward
+        let right = vehicle.worldRight
+        let crossSteer = simd_dot(dirXZ, right)
+
+        // Yield smoothly for vehicles or the player directly ahead
+        var desiredSpeed = min(vehicle.aiTargetSpeedMS, spline.speedLimitMS)
+        if abs(crossSteer) > 0.30 {
+            desiredSpeed *= 0.65
+        }
+        for other in vehicles where other.id != vehicle.id {
+            let dVec = other.chassis.position(relativeTo: nil) - pos
+            let d = simd_length(dVec)
+            if d < 16.5 && d > 0.1 {
+                if simd_dot(dVec / d, fwd) > 0.78 {
+                    desiredSpeed = d < 9.0 ? 0.0 : min(desiredSpeed, 4.0)
+                    break
+                }
+            }
+        }
+        let dPlayer = simd_distance(pos, playerPos)
+        if dPlayer < 13.0 && dPlayer > 0.1 {
+            if simd_dot((playerPos - pos) / dPlayer, fwd) > 0.78 {
+                desiredSpeed = 0.0
+            }
+        }
+
+        let accelRate: Float = desiredSpeed < vehicle.forwardSpeedMS ? 6.5 : 3.2
+        let nextSpeed = lerpf(vehicle.forwardSpeedMS, desiredSpeed, clampf(accelRate * dt, 0, 1))
+        vehicle.brakeLightsLit = (desiredSpeed < vehicle.forwardSpeedMS - 1.2) || (desiredSpeed < 0.5)
+
+        // Smoothly follow spline position + road elevation & gentle slope pitch
+        let nextXZ = SIMD2<Float>(pos.x, pos.z) + SIMD2<Float>(dirXZ.x, dirXZ.z) * (nextSpeed * dt)
+        let roadY = targetSample.position.y + 0.10
+        let nextY = lerpf(pos.y, roadY, clampf(10.0 * dt, 0, 1))
+        vehicle.chassis.position = SIMD3<Float>(nextXZ.x, nextY, nextXZ.y)
+
+        let targetYaw = atan2(dirXZ.x, dirXZ.z)
+        let slopePitch = clampf(-atan2(delta.y, max(flatLen, 1.0)), -0.22, 0.22)
+        let targetOrient = simd_quatf(angle: targetYaw, axis: [0, 1, 0]) * simd_quatf(angle: slopePitch, axis: [1, 0, 0])
+        vehicle.chassis.orientation = simd_slerp(vehicle.chassis.orientation, targetOrient, clampf(6.5 * dt, 0, 1))
+
+        let visualSteer = clampf(-crossSteer * 0.65, -0.45, 0.45)
+        vehiclePhysics.animateWheelsKinematically(vehicle, speedMS: nextSpeed, steerAngle: visualSteer, dt: dt)
     }
 
     // MARK: Sidewalk Pedestrians AI & Impact Physics
@@ -1067,8 +1246,8 @@ final class TrafficAndAISystem {
         pedestriansRoot.addChild(ped.root)
         pedestrians.append(ped)
 
-        // Cap extra ejected drivers so pedestrian count stays steady
-        if pedestrians.count > 35, let oldest = pedestrians.first {
+        // Cap extra ejected drivers so pedestrian count stays steady for 60 FPS
+        if pedestrians.count > 24, let oldest = pedestrians.first {
             oldest.root.removeFromParent()
             pedestrians.removeFirst()
         }

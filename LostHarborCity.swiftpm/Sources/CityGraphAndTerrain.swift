@@ -1014,18 +1014,17 @@ final class CityWorldData: @unchecked Sendable {
         return bestResult
     }
 
-    /// Terrain height blended smoothly to surface road embankments (prevents terrain poking through roads).
+    /// Terrain height depressed cleanly beneath surface roads & sidewalks so coarse terrain triangles NEVER swallow asphalt!
     func gradedTerrainHeight(x: Float, z: Float) -> Float {
         let baseH = CityWorldData.baseTerrainHeight(x: x, z: z)
         guard let road = nearestRoad(x: x, z: z, includeElevated: false) else {
             return baseH
         }
-        // Keep terrain slightly beneath road asphalt inside roadway to eliminate z-fighting
-        if road.distanceToEdge <= 0 {
-            return road.nearestPoint.y - 0.12
-        } else if road.distanceToEdge < 10.0 {
-            let blend = smoothstep(0.0, 10.0, road.distanceToEdge)
-            return lerpf(road.nearestPoint.y - 0.08, baseH, blend)
+        if road.distanceToEdge <= 2.5 {
+            return road.nearestPoint.y - 0.36
+        } else if road.distanceToEdge < 22.0 {
+            let blend = smoothstep(2.5, 22.0, road.distanceToEdge)
+            return lerpf(road.nearestPoint.y - 0.32, baseH, blend)
         }
         return baseH
     }
@@ -1035,14 +1034,14 @@ final class CityWorldData: @unchecked Sendable {
         let terrainY = gradedTerrainHeight(x: pos.x, z: pos.z)
         var bestY = terrainY
         if let surf = nearestRoad(x: pos.x, z: pos.z, includeElevated: false),
-           surf.distanceToEdge <= 1.2 {
-            bestY = max(bestY, surf.nearestPoint.y)
+           surf.distanceToEdge <= 1.5 {
+            bestY = max(bestY, surf.nearestPoint.y + 0.09)
         }
         if let anyRoad = nearestRoad(x: pos.x, z: pos.z, includeElevated: true),
            anyRoad.isElevatedOrBridge,
            anyRoad.distanceToEdge <= 0.5,
            abs(pos.y - anyRoad.nearestPoint.y) < 4.5 {
-            bestY = anyRoad.nearestPoint.y
+            bestY = anyRoad.nearestPoint.y + 0.09
         }
         return max(bestY, CityWorldData.waterLevelY - 0.5)
     }
@@ -1051,21 +1050,21 @@ final class CityWorldData: @unchecked Sendable {
     func isBuildableSpot(x: Float, z: Float, footprintRadius: Float) -> Bool {
         // Keep away from water & seawall promenade
         let riverD = CityWorldData.riverSignedDistance(x: x, z: z)
-        if riverD < footprintRadius + 24.0 { return false }
+        if riverD < footprintRadius + 22.0 { return false }
 
         // Keep Downtown Monument Plaza clear
-        if hypot(x - Self.roundaboutCenter.x, z - Self.roundaboutCenter.y) < Self.roundaboutRadius + 22.0 + footprintRadius {
+        if hypot(x - Self.roundaboutCenter.x, z - Self.roundaboutCenter.y) < Self.roundaboutRadius + 20.0 + footprintRadius {
             return false
         }
 
         // Keep Overlook Terrace clear
-        if hypot(x - Self.overlookCenter.x, z - Self.overlookCenter.y) < 38.0 + footprintRadius {
+        if hypot(x - Self.overlookCenter.x, z - Self.overlookCenter.y) < 36.0 + footprintRadius {
             return false
         }
 
-        // Keep clear of surface roads AND elevated viaduct piers/ramps
+        // Keep clear of surface roads AND elevated viaduct piers/ramps while letting storefronts hug avenues
         if let r = nearestRoad(x: x, z: z, includeElevated: true) {
-            if r.distanceToEdge < footprintRadius + 4.5 {
+            if r.distanceToEdge < footprintRadius + 2.2 {
                 return false
             }
         }
