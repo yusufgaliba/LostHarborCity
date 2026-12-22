@@ -673,6 +673,7 @@ final class VehiclePhysicsSystem {
     private let city: CityWorldData
     private let effectsRoot = Entity()
     private var sparkBurstEntities: [(entity: ModelEntity, velocity: SIMD3<Float>, life: Float)] = []
+    private var isPrepared: Bool = false
 
     /// Accumulated camera impact shake intensity (0...1), consumed by GameWorldView camera rig.
     var pendingCameraShake: Float = 0
@@ -680,10 +681,16 @@ final class VehiclePhysicsSystem {
     init(city: CityWorldData) {
         self.city = city
         effectsRoot.name = "VehicleVFXRoot"
-        buildSparkPool()
     }
 
     var vfxRootEntity: Entity { effectsRoot }
+
+    /// Allocates RealityKit spark pool meshes only after RealityView has mounted its Metal context.
+    func prepareIfNeeded() {
+        guard !isPrepared else { return }
+        isPrepared = true
+        buildSparkPool()
+    }
 
     private func buildSparkPool() {
         let sparkMat = MaterialCatalog.makeEmissive(color: UIColor(red: 1.0, green: 0.72, blue: 0.20, alpha: 1.0), intensity: 6.5)
@@ -1119,7 +1126,7 @@ final class ProceduralAudioEngine: @unchecked Sendable {
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: SynthParams())
-    private let engine = AVAudioEngine()
+    private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
     private var isStarted = false
 
@@ -1134,7 +1141,10 @@ final class ProceduralAudioEngine: @unchecked Sendable {
             // Continue gracefully if simulator/sandbox audio session denies activation
         }
 
-        let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        let audioEngine = engine ?? AVAudioEngine()
+        engine = audioEngine
+
+        let sampleRate = audioEngine.outputNode.outputFormat(forBus: 0).sampleRate
         let actualRate = sampleRate > 8000 ? sampleRate : 44100.0
         guard let format = AVAudioFormat(standardFormatWithSampleRate: actualRate, channels: 1) else {
             return
@@ -1266,11 +1276,11 @@ final class ProceduralAudioEngine: @unchecked Sendable {
         }
 
         self.sourceNode = node
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
+        audioEngine.attach(node)
+        audioEngine.connect(node, to: audioEngine.mainMixerNode, format: format)
 
         do {
-            try engine.start()
+            try audioEngine.start()
             isStarted = true
         } catch {
             isStarted = false
@@ -1279,7 +1289,11 @@ final class ProceduralAudioEngine: @unchecked Sendable {
 
     func stop() {
         guard isStarted else { return }
-        engine.stop()
+        engine?.stop()
+        if let node = sourceNode {
+            engine?.detach(node)
+        }
+        sourceNode = nil
         isStarted = false
     }
 

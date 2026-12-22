@@ -32,9 +32,6 @@ let package = Package(
         .executableTarget(
             name: "AppModule",
             path: ".",
-            exclude: [
-                "RemoteAssets"
-            ],
             resources: [
                 .process("GameAssets")
             ]

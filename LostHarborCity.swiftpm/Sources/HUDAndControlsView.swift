@@ -27,13 +27,11 @@ final class GameControllerManager {
             forName: .GCControllerDidConnect,
             object: nil,
             queue: .main
-        ) { [weak self] note in
+        ) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if let gc = note.object as? GCController {
-                    self.controller = gc
-                    onConnectionChanged(true)
-                }
+                self.controller = GCController.controllers().first
+                onConnectionChanged(self.controller != nil)
             }
         }
 
@@ -139,7 +137,32 @@ struct HUDAndControlsView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
 
-            // 3. Center Cinematic Toast Notification
+            // 3. Non-Blocking Progressive Streaming Pill (visible briefly over live 3D scene)
+            if let banner = hud.loadingBanner {
+                VStack {
+                    Spacer().frame(height: 18)
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .tint(.orange)
+                            .scaleEffect(0.75)
+                        Text(banner)
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule()
+                            .fill(Color.black.opacity(0.70))
+                            .overlay(Capsule().stroke(Color.orange.opacity(0.55), lineWidth: 1))
+                    )
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+
+            // 4. Center Cinematic Toast Notification
             if let toast = hud.statusToast {
                 VStack {
                     Spacer().frame(height: 68)
@@ -160,7 +183,7 @@ struct HUDAndControlsView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            // 4. Slide-Over "Sürüş Ayarları" Drawer
+            // 5. Slide-Over "Sürüş Ayarları" Drawer
             if hud.showTuningDrawer {
                 HStack {
                     Spacer()
@@ -175,7 +198,7 @@ struct HUDAndControlsView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            // 5. Slide-Over "Asset Studio" Drawer
+            // 6. Slide-Over "Asset Studio" Drawer
             if hud.showAssetStudioDrawer {
                 HStack {
                     Spacer()
@@ -198,6 +221,7 @@ struct HUDAndControlsView: View {
         .animation(.easeInOut(duration: 0.2), value: hud.showTuningDrawer)
         .animation(.easeInOut(duration: 0.2), value: hud.showAssetStudioDrawer)
         .animation(.easeInOut(duration: 0.22), value: hud.statusToast)
+        .animation(.easeInOut(duration: 0.22), value: hud.loadingBanner)
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.usdz],

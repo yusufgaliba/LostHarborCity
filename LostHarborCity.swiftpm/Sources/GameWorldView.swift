@@ -22,18 +22,19 @@ final class LostHarborWorldController: ObservableObject {
 
     let worldRoot = Entity()
     let cameraEntity = PerspectiveCamera()
-    let playerController: PlayerCharacterController
+    private(set) var playerController: PlayerCharacterController?
 
     private var activePlayerVehicle: VehicleActor?
     private var updateSubscription: EventSubscription?
     private var collisionSubscription: EventSubscription?
+    private var bootstrapTask: Task<Void, Never>?
     private var isBootstrapped = false
 
-    // Camera state
-    private var orbitYaw: Float = 2.45
-    private var orbitPitch: Float = 0.28
-    private var smoothedCameraPos: SIMD3<Float> = SIMD3<Float>(62, 6, 12)
-    private var smoothedLookTarget: SIMD3<Float> = SIMD3<Float>(68, 2.5, 18)
+    // Camera state (framed behind player looking directly at starter Mafia Sedan & Downtown skyline)
+    private var orbitYaw: Float = 1.20
+    private var orbitPitch: Float = 0.24
+    private var smoothedCameraPos: SIMD3<Float> = SIMD3<Float>(63.8, 3.6, 16.4)
+    private var smoothedLookTarget: SIMD3<Float> = SIMD3<Float>(70.0, 2.7, 18.7)
     private var cameraShakeEnergy: Float = 0
 
     // Performance & UI throttling counters
@@ -45,22 +46,18 @@ final class LostHarborWorldController: ObservableObject {
 
     // Spawn near Downtown Roundabout Plaza overlooking Grand Ave & Harbor Bridge
     private let spawnPoint = SIMD3<Float>(68.0, 1.8, 18.0)
+    private var safeSpawnPosition = SIMD3<Float>(68.0, 1.35, 18.0)
 
     init() {
+        // Keep init() 100% free of RealityKit MeshResource/ShapeResource/ModelEntity allocations
+        // so SwiftUI @StateObject creation never touches Metal before RealityView boots.
         chunkStreamer = ChunkStreamer(city: city, materials: materials)
         vehiclePhysics = VehiclePhysicsSystem(city: city)
         aiSystem = TrafficAndAISystem(city: city, vehiclePhysics: vehiclePhysics)
         githubSync = GitHubAssetSyncManager(assetManager: assetManager)
-        playerController = PlayerCharacterController(city: city, spawnPosition: spawnPoint, initialYaw: -0.65)
 
         worldRoot.name = "LostHarborWorldRoot"
         cameraEntity.name = "MainPerspectiveCamera"
-        var camComp = PerspectiveCameraComponent()
-        camComp.near = 0.16
-        camComp.far = 1650.0
-        camComp.fieldOfViewInDegrees = 64.0
-        cameraEntity.components.set(camComp)
-
         hud.githubManifestURL = githubSync.manifestURLString
         wireCallbacks()
     }
@@ -96,7 +93,7 @@ final class LostHarborWorldController: ObservableObject {
 
     private func applyHotSwappedAsset(slotKey: String, asset: NormalizedAsset) {
         if slotKey == "player" {
-            playerController.visualRig.applyCustomUSDZ(asset)
+            playerController?.visualRig.applyCustomUSDZ(asset)
         } else if slotKey == "npc_police" {
             aiSystem.hotSwapPedestrianModels(isPolice: true, asset: asset)
         } else if slotKey == "npc_pool" {
@@ -108,65 +105,114 @@ final class LostHarborWorldController: ObservableObject {
         }
     }
 
-    // MARK: RealityView Async Preparation & Scene Binding
+    // MARK: Immediate Frame-1 Scene Mount + Non-Blocking Progressive Bootstrap
 
-    func prepareAsyncWorld() async -> Bool {
+    /// Synchronously builds the live playable Frame-1 scene (sky, lighting, solid starter street pad, player & Mafia Sedan)
+    /// so RealityView renders live 3D in <25ms with ZERO blocking awaits or infinite spinner hangs in Swift Playgrounds.
+    func prepareImmediateScene() -> Bool {
         guard !isBootstrapped else { return false }
         isBootstrapped = true
 
-        // 1. Synthesize CoreGraphics PBR textures once at startup
-        await materials.buildAllTextures()
+        // 1. Configure virtual perspective camera
+        var camComp = PerspectiveCameraComponent()
+        camComp.near = 0.16
+        camComp.far = 1650.0
+        camComp.fieldOfViewInDegrees = 64.0
+        cameraEntity.components.set(camComp)
+
+        // 2. Allocate atmosphere lighting/sky & vehicle spark pool now that RealityView is active
+        atmosphere.setupIfNeeded()
         atmosphere.apply(weather: hud.weatherMode, materials: materials)
+        vehiclePhysics.prepareIfNeeded()
 
-        // 2. Discover & normalize bundled GameAssets/, cached, and imported .usdz models
-        await assetManager.loadInitialAssets()
-        if let playerAsset = assetManager.loadedSingleSlots["player"] {
-            playerController.visualRig.applyCustomUSDZ(playerAsset)
-        }
-        hud.loadedAssetSummary = assetManager.statusSummaryMap()
+        // 3. Instantiate grounded player & immediate starter asphalt pad + Mafia Sedan
+        let exactSpawnY = city.fallbackDrivableHeight(at: spawnPoint) + 0.15
+        let safeSpawn = SIMD3<Float>(spawnPoint.x, exactSpawnY, spawnPoint.z)
+        safeSpawnPosition = safeSpawn
 
-        // 3. Assemble world entity tree
+        let pc = PlayerCharacterController(city: city, spawnPosition: safeSpawn, initialYaw: orbitYaw)
+        self.playerController = pc
+
+        chunkStreamer.mountStarterPad(at: safeSpawn)
+        aiSystem.spawnStarterHeroCar(near: safeSpawn, weather: hud.weatherMode)
+
+        // 4. Assemble root scene hierarchy (cameraEntity is added directly to RealityView content)
         worldRoot.addChild(atmosphere.rootEntity)
         worldRoot.addChild(chunkStreamer.rootEntity)
         worldRoot.addChild(vehiclePhysics.vfxRootEntity)
         worldRoot.addChild(aiSystem.vehiclesRoot)
         worldRoot.addChild(aiSystem.pedestriansRoot)
-        worldRoot.addChild(playerController.body)
-        worldRoot.addChild(cameraEntity)
+        worldRoot.addChild(pc.body)
 
-        // 4. Prime the spawn chunk & static mesh collider BEFORE simulation begins
-        let exactSpawnY = city.fallbackDrivableHeight(at: spawnPoint) + 0.15
-        let safeSpawn = SIMD3<Float>(spawnPoint.x, exactSpawnY, spawnPoint.z)
-        playerController.body.position = safeSpawn
-        await chunkStreamer.preloadSpawnArea(at: safeSpawn)
-
-        // 5. Populate starter Mafia Sedan, 16 active AI traffic/police vehicles & 28 pedestrians
-        aiSystem.populateInitialWorld(around: safeSpawn, weather: hud.weatherMode)
-
-        // Position camera cleanly behind player on frame 0
-        smoothedCameraPos = safeSpawn + SIMD3<Float>(-4.5, 2.4, -3.5)
-        smoothedLookTarget = safeSpawn + SIMD3<Float>(0, 1.4, 0)
+        // 5. Frame camera behind player overlooking starter Mafia Sedan & Downtown Plaza on Frame 1
+        let pivot = safeSpawn + SIMD3<Float>(0, 1.58, 0)
+        let dist: Float = 4.6
+        let camOffset = SIMD3<Float>(
+            -sin(orbitYaw) * cos(orbitPitch) * dist,
+            sin(orbitPitch) * dist + 0.55,
+            -cos(orbitYaw) * cos(orbitPitch) * dist
+        )
+        smoothedCameraPos = pivot + camOffset
+        smoothedLookTarget = pivot + SIMD3<Float>(sin(orbitYaw) * 2.0, 0.05, cos(orbitYaw) * 2.0)
         cameraEntity.look(at: smoothedLookTarget, from: smoothedCameraPos, relativeTo: nil)
+        atmosphere.update(playerPosition: safeSpawn, dt: 0)
 
-        // 6. Start procedural AVAudioEngine & GameController listener
-        audioEngine.start()
-        gamepadManager.startObserving { [weak hud] connected in
-            hud?.gamepadConnected = connected
-        }
+        hud.loadedAssetSummary = assetManager.statusSummaryMap()
+        hud.loadingBanner = "Şehir dokuları oluşturuluyor..."
+        return true
+    }
 
-        hud.showToast("Lost Harbor'a Hoş Geldin — Araca binmek için yaklaş", duration: 3.4)
-
-        // 7. Kick off non-blocking background GitHub asset sync for any missing .usdz slots
-        Task { @MainActor [weak self] in
+    /// Streams PBR textures, full 3D city chunks & colliders, AI traffic/pedestrians, audio, and optimized .usdz assets
+    /// progressively in the background while the live 3D scene is already interactive at 60 FPS.
+    func startProgressiveBootstrap() {
+        bootstrapTask?.cancel()
+        bootstrapTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            self.hud.isSyncingAssets = true
-            _ = await self.githubSync.syncMissingAssetsInBackground(forceAll: false) { status in
-                self.hud.syncStatusMessage = status
+
+            // Phase 1: Synthesize CoreGraphics PBR maps & upgrade sky/fog/chunk materials
+            self.hud.loadingBanner = "Şehir dokuları oluşturuluyor..."
+            await self.materials.buildAllTextures()
+            guard !Task.isCancelled else { return }
+            self.atmosphere.apply(weather: self.hud.weatherMode, materials: self.materials)
+            self.chunkStreamer.refreshMaterials()
+
+            // Phase 2: Build Downtown spawn chunk + sanitized static colliders, then queue 5x5 chunks 2-at-a-time
+            self.hud.loadingBanner = "Şehir haritası yükleniyor..."
+            await self.chunkStreamer.preloadSpawnArea(at: self.safeSpawnPosition)
+            guard !Task.isCancelled else { return }
+
+            // Phase 3: Populate 16 AI traffic/police cruisers + 28 sidewalk pedestrians + audio & controller
+            self.hud.loadingBanner = "Trafik ve yayalar hazırlanıyor..."
+            let currentFocus = self.activePlayerVehicle?.chassis.position(relativeTo: nil)
+                ?? self.playerController?.body.position(relativeTo: nil)
+                ?? self.safeSpawnPosition
+            self.aiSystem.populateTrafficAndPedestrians(around: currentFocus, weather: self.hud.weatherMode)
+            self.audioEngine.start()
+            self.gamepadManager.startObserving { [weak self] connected in
+                self?.hud.gamepadConnected = connected
             }
+
+            // Phase 4: Asynchronously load & normalize optimized bundled/cached/imported .usdz models and hot-swap live
+            self.hud.loadingBanner = "3D modeller yükleniyor..."
+            await self.assetManager.loadInitialAssets()
+            guard !Task.isCancelled else { return }
+            if let playerAsset = self.assetManager.loadedSingleSlots["player"] {
+                self.playerController?.visualRig.applyCustomUSDZ(playerAsset)
+            }
+            self.hud.loadedAssetSummary = self.assetManager.statusSummaryMap()
+            self.hud.loadingBanner = nil
+
+            self.hud.showToast("Lost Harbor'a Hoş Geldin — Araca binmek için yaklaş", duration: 3.4)
+
+            // Phase 5: Silent non-blocking GitHub asset sync for any missing .usdz slots
+            self.hud.isSyncingAssets = true
+            _ = await self.githubSync.syncMissingAssetsInBackground(forceAll: false) { [weak self] status in
+                self?.hud.syncStatusMessage = status
+            }
+            guard !Task.isCancelled else { return }
             self.hud.loadedAssetSummary = self.assetManager.statusSummaryMap()
             self.hud.isSyncingAssets = false
         }
-        return true
     }
 
     func storeSubscriptions(update: EventSubscription, collision: EventSubscription) {
@@ -183,8 +229,13 @@ final class LostHarborWorldController: ObservableObject {
     }
 
     func teardown() {
+        bootstrapTask?.cancel()
+        bootstrapTask = nil
+        chunkStreamer.cancelAllWork()
         updateSubscription?.cancel()
         collisionSubscription?.cancel()
+        updateSubscription = nil
+        collisionSubscription = nil
         gamepadManager.stopObserving()
         audioEngine.stop()
     }
@@ -262,6 +313,8 @@ final class LostHarborWorldController: ObservableObject {
     // MARK: Per-Frame Simulation Loop (SceneEvents.Update)
 
     private func stepFrame(event: SceneEvents.Update) {
+        guard let playerController else { return }
+
         let dt = clampf(Float(event.deltaTime), 1.0 / 120.0, 1.0 / 30.0)
         let scene = event.scene
 
@@ -462,7 +515,7 @@ final class LostHarborWorldController: ObservableObject {
             smoothedCameraPos = simd_mix(smoothedCameraPos, safeCamPos, SIMD3<Float>(repeating: posSmooth))
             smoothedLookTarget = simd_mix(smoothedLookTarget, lookAhead, SIMD3<Float>(repeating: clampf(12.0 * dt, 0, 1)))
             cameraEntity.look(at: smoothedLookTarget + shakeOffset, from: smoothedCameraPos + shakeOffset, relativeTo: nil)
-        } else {
+        } else if let playerController {
             // Grounded Third-Person On-Foot Camera
             let pPos = playerController.body.position(relativeTo: nil)
             let pivot = pPos + SIMD3<Float>(0, 1.58, 0)
@@ -568,33 +621,21 @@ struct GameWorldView: View {
         ZStack {
             RealityView { content in
                 content.camera = .virtual
-                let ready = await controller.prepareAsyncWorld()
-                if ready {
-                    content.add(controller.worldRoot)
-                    let updateSub = content.subscribe(to: SceneEvents.Update.self) { [weak controller] event in
-                        controller?.handleUpdateEvent(event)
+                let world = controller
+                if world.prepareImmediateScene() {
+                    content.add(world.worldRoot)
+                    content.add(world.cameraEntity)
+                    let updateSub = content.subscribe(to: SceneEvents.Update.self) { [weak world] event in
+                        world?.handleUpdateEvent(event)
                     }
-                    let collisionSub = content.subscribe(to: CollisionEvents.Began.self) { [weak controller] event in
-                        controller?.handleCollisionEvent(event)
+                    let collisionSub = content.subscribe(to: CollisionEvents.Began.self) { [weak world] event in
+                        world?.handleCollisionEvent(event)
                     }
-                    controller.storeSubscriptions(update: updateSub, collision: collisionSub)
+                    world.storeSubscriptions(update: updateSub, collision: collisionSub)
+                    world.startProgressiveBootstrap()
                 }
             } placeholder: {
-                ZStack {
-                    Color(red: 0.05, green: 0.06, blue: 0.08).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        Text("LOST HARBOR CITY")
-                            .font(.system(size: 32, weight: .black, design: .rounded))
-                            .tracking(4)
-                            .foregroundStyle(.white)
-                        Text("Şehir dokuları, yol ağı ve fizik motoru hazırlanıyor...")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.orange)
-                        ProgressView()
-                            .tint(.orange)
-                            .scaleEffect(1.25)
-                    }
-                }
+                Color(red: 0.08, green: 0.09, blue: 0.12).ignoresSafeArea()
             }
             .ignoresSafeArea()
 
@@ -623,4 +664,8 @@ struct GameWorldView: View {
             controller.teardown()
         }
     }
+}
+
+#Preview {
+    GameWorldView()
 }

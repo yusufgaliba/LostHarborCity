@@ -1162,7 +1162,8 @@ final class CityWorldData: @unchecked Sendable {
             let next = rawPts[min(rawPts.count - 1, i + 1)]
             let rawTan = next - prev
             let tangent = simd_length_squared(rawTan) > 1e-6 ? simd_normalize(rawTan) : SIMD3<Float>(0, 0, 1)
-            let flatTan = simd_normalize(SIMD3<Float>(tangent.x, 0, tangent.z))
+            let flatRaw = SIMD3<Float>(tangent.x, 0, tangent.z)
+            let flatTan = simd_length_squared(flatRaw) > 1e-6 ? simd_normalize(flatRaw) : SIMD3<Float>(0, 0, 1)
             // Right-handed: cross(forward, up) -> right when forward = +Z, up = +Y -> (-1, 0, 0)
             let right = simd_normalize(simd_cross(flatTan, SIMD3<Float>(0, 1, 0)))
 

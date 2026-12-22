@@ -477,9 +477,14 @@ final class TrafficAndAISystem {
 
     // MARK: Initial Population Around Spawn Point
 
-    func populateInitialWorld(around playerPos: SIMD3<Float>, weather: WeatherMode) {
-        // 1. Hero starter car parked cleanly on the Downtown Grand Ave curb right beside player!
-        let starterPos = SIMD3<Float>(playerPos.x + 5.5, city.fallbackDrivableHeight(at: SIMD3<Float>(playerPos.x + 5.5, playerPos.y, playerPos.z + 2.0)) + 0.32, playerPos.z + 2.0)
+    /// Spawns the hero starter Classic Heavy Mafia Sedan right beside the player immediately on Frame 1.
+    func spawnStarterHeroCar(near playerPos: SIMD3<Float>, weather: WeatherMode) {
+        guard vehicles.isEmpty else { return }
+        let starterPos = SIMD3<Float>(
+            playerPos.x + 5.5,
+            city.fallbackDrivableHeight(at: SIMD3<Float>(playerPos.x + 5.5, playerPos.y, playerPos.z + 2.0)) + 0.34,
+            playerPos.z + 2.0
+        )
         let starterCar = spawnVehicle(
             vehicleClass: .mafiaSedan,
             position: starterPos,
@@ -489,8 +494,11 @@ final class TrafficAndAISystem {
             weather: weather
         )
         starterCar.isParked = true
+    }
 
-        // 2. Spawn 16 active AI traffic vehicles (including 4 patrolling Police Cruisers)
+    /// Populates 16 active AI traffic & police vehicles and 28 sidewalk pedestrians progressively after Frame 1 renders.
+    func populateTrafficAndPedestrians(around playerPos: SIMD3<Float>, weather: WeatherMode) {
+        // 1. Spawn 16 active AI traffic vehicles (including 4 patrolling Police Cruisers)
         for idx in 0..<targetTrafficCount {
             let vClass: VehicleClass
             if idx < desiredPoliceCount {
@@ -516,7 +524,7 @@ final class TrafficAndAISystem {
             }
         }
 
-        // 3. Spawn 28 active pedestrians walking sidewalks near the player
+        // 2. Spawn 28 active pedestrians walking sidewalks near the player
         for _ in 0..<targetPedCount {
             spawnPedestrianNear(playerPos, minDist: 16, maxDist: 155)
         }

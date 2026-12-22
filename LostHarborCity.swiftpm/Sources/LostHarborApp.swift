@@ -397,6 +397,7 @@ final class GameHUDState: ObservableObject {
     @Published var canEnterVehicle: Bool = false
     @Published var nearbyVehiclePrompt: String = ""
     @Published var statusToast: String? = nil
+    @Published var loadingBanner: String? = nil
 
     @Published var weatherMode: WeatherMode = .dusk
     @Published var cameraMode: VehicleCameraMode = .close
@@ -466,13 +467,9 @@ struct SeededGenerator: Sendable {
     }
 }
 
-// MARK: - Physics-Capable Entity Subclass
+// MARK: - Physics-Capable Entity Typealias (Uses Built-In ModelEntity: HasPhysics & HasCollision)
 
-final class PhysicsRigidEntity: Entity, HasPhysics, HasCollision {
-    required init() {
-        super.init()
-    }
-}
+typealias PhysicsRigidEntity = ModelEntity
 
 // MARK: - Math Helpers
 

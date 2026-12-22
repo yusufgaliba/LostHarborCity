@@ -51,6 +51,11 @@ final class MaterialCatalog {
 
     var currentWeather: WeatherMode = .dusk
 
+    init() {
+        // Populate immediate solid-color PBR materials synchronously so Frame 1 renders before CoreGraphics textures finish.
+        rebuildBucketMaterials(for: currentWeather)
+    }
+
     /// Synthesizes all CoreGraphics PBR maps once at startup off the main thread, then builds GPU TextureResources.
     func buildAllTextures() async {
         // Generate raw CGImages on background thread so startup stays responsive
@@ -359,11 +364,11 @@ private struct GeneratedImagePack: @unchecked Sendable {
 
 private enum ProceduralImageFactory {
     static func generateAll() -> GeneratedImagePack {
-        let asphalt = makeAsphaltMaps(size: 512)
-        let sidewalk = makeSidewalkMaps(size: 512)
-        let brick = makeBrickMaps(size: 512)
-        let glass = makeGlassTowerMaps(size: 512)
-        let industrial = makeIndustrialMap(size: 512)
+        let asphalt = makeAsphaltMaps(size: 256)
+        let sidewalk = makeSidewalkMaps(size: 256)
+        let brick = makeBrickMaps(size: 256)
+        let glass = makeGlassTowerMaps(size: 256)
+        let industrial = makeIndustrialMap(size: 256)
         let container = makeContainerMap(size: 256)
         let water = makeWaterMap(size: 256)
         let terrain = makeTerrainMap(size: 256)
@@ -439,17 +444,17 @@ private enum ProceduralImageFactory {
         for laneX in [0.22, 0.38, 0.62, 0.78] {
             let x = CGFloat(laneX) * CGFloat(size)
             ctx.setFillColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 0.32)
-            ctx.fill(CGRect(x: x - 18, y: 0, width: 36, height: CGFloat(size)))
+            ctx.fill(CGRect(x: x - 10, y: 0, width: 20, height: CGFloat(size)))
             rWet.setFillColor(gray: 0.11, alpha: 0.65)
-            rWet.fill(CGRect(x: x - 20, y: 0, width: 40, height: CGFloat(size)))
+            rWet.fill(CGRect(x: x - 12, y: 0, width: 24, height: CGFloat(size)))
         }
 
         // Wet puddles (low roughness patches)
-        for _ in 0..<24 {
+        for _ in 0..<18 {
             let px = CGFloat(rng.nextFloat()) * CGFloat(size)
             let py = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let rw = CGFloat(rng.nextFloat(in: 24...88))
-            let rh = CGFloat(rng.nextFloat(in: 18...64))
+            let rw = CGFloat(rng.nextFloat(in: 16...52))
+            let rh = CGFloat(rng.nextFloat(in: 12...38))
             rWet.setFillColor(gray: 0.06, alpha: 0.75)
             rWet.fillEllipse(in: CGRect(x: px - rw * 0.5, y: py - rh * 0.5, width: rw, height: rh))
             ctx.setFillColor(red: 0.13, green: 0.14, blue: 0.15, alpha: 0.22)
@@ -457,7 +462,7 @@ private enum ProceduralImageFactory {
         }
 
         // Mineral aggregate grit speckles
-        for _ in 0..<4500 {
+        for _ in 0..<1400 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
             let d = CGFloat(rng.nextFloat(in: 1.0...2.4))
@@ -539,12 +544,12 @@ private enum ProceduralImageFactory {
         rCtx.strokePath()
 
         // Weathering grit
-        for _ in 0..<2400 {
+        for _ in 0..<800 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
             let shade = CGFloat(rng.nextFloat(in: 0.34...0.62))
             ctx.setFillColor(red: shade, green: shade, blue: shade - 0.02, alpha: 0.35)
-            ctx.fill(CGRect(x: x, y: y, width: 2, height: 2))
+            ctx.fill(CGRect(x: x, y: y, width: 1.5, height: 1.5))
         }
 
         return (ctx.makeImage(), rCtx.makeImage())
@@ -563,8 +568,8 @@ private enum ProceduralImageFactory {
         eCtx.fill(rect)
 
         var rng = SeededGenerator(seed: 3003)
-        let rows = 32
-        let cols = 16
+        let rows = 24
+        let cols = 12
         let bh = CGFloat(size) / CGFloat(rows)
         let bw = CGFloat(size) / CGFloat(cols)
 
@@ -576,7 +581,7 @@ private enum ProceduralImageFactory {
                 let green = CGFloat(rng.nextFloat(in: 0.16...0.24))
                 let blue = CGFloat(rng.nextFloat(in: 0.12...0.18))
                 ctx.setFillColor(red: red, green: green, blue: blue, alpha: 1.0)
-                ctx.fill(CGRect(x: CGFloat(c) * bw + xOffset + 1.2, y: CGFloat(r) * bh + 1.2, width: bw - 2.4, height: bh - 2.4))
+                ctx.fill(CGRect(x: CGFloat(c) * bw + xOffset + 1.0, y: CGFloat(r) * bh + 1.0, width: bw - 2.0, height: bh - 2.0))
             }
         }
 
@@ -594,15 +599,15 @@ private enum ProceduralImageFactory {
 
                 // Stone sill & lintel
                 ctx.setFillColor(red: 0.50, green: 0.47, blue: 0.42, alpha: 1.0)
-                ctx.fill(CGRect(x: x - 4, y: y - 5, width: w + 8, height: 6))
-                ctx.fill(CGRect(x: x - 4, y: y + h - 1, width: w + 8, height: 7))
+                ctx.fill(CGRect(x: x - 3, y: y - 4, width: w + 6, height: 4))
+                ctx.fill(CGRect(x: x - 3, y: y + h - 1, width: w + 6, height: 5))
 
                 // Dark frame
                 ctx.setFillColor(red: 0.12, green: 0.11, blue: 0.11, alpha: 1.0)
                 ctx.fill(CGRect(x: x, y: y, width: w, height: h))
 
                 let isLit = rng.nextFloat() < 0.44
-                let paneRect = CGRect(x: x + 4, y: y + 4, width: w - 8, height: h - 8)
+                let paneRect = CGRect(x: x + 3, y: y + 3, width: w - 6, height: h - 6)
                 if isLit {
                     let warmth = CGFloat(rng.nextFloat(in: 0.72...0.96))
                     ctx.setFillColor(red: warmth, green: warmth * 0.72, blue: warmth * 0.38, alpha: 1.0)
@@ -616,11 +621,11 @@ private enum ProceduralImageFactory {
 
                 // Mullion crossbars
                 ctx.setFillColor(red: 0.12, green: 0.11, blue: 0.11, alpha: 1.0)
-                ctx.fill(CGRect(x: x + w * 0.5 - 1.5, y: y, width: 3, height: h))
-                ctx.fill(CGRect(x: x, y: y + h * 0.52 - 1.5, width: w, height: 3))
+                ctx.fill(CGRect(x: x + w * 0.5 - 1.0, y: y, width: 2, height: h))
+                ctx.fill(CGRect(x: x, y: y + h * 0.52 - 1.0, width: w, height: 2))
                 eCtx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1.0)
-                eCtx.fill(CGRect(x: x + w * 0.5 - 1.5, y: y, width: 3, height: h))
-                eCtx.fill(CGRect(x: x, y: y + h * 0.52 - 1.5, width: w, height: 3))
+                eCtx.fill(CGRect(x: x + w * 0.5 - 1.0, y: y, width: 2, height: h))
+                eCtx.fill(CGRect(x: x, y: y + h * 0.52 - 1.0, width: w, height: 2))
             }
         }
 
@@ -656,9 +661,9 @@ private enum ProceduralImageFactory {
             let floorLitBias = rng.nextFloat() < 0.55 ? Float(0.62) : Float(0.18)
             for c in 0..<cols {
                 let pane = CGRect(
-                    x: CGFloat(c) * cw + 3,
+                    x: CGFloat(c) * cw + 2,
                     y: CGFloat(r) * ch + ch * 0.26,
-                    width: cw - 6,
+                    width: cw - 4,
                     height: ch * 0.70
                 )
                 let skyTint = CGFloat(rng.nextFloat(in: 0.16...0.30))
@@ -675,7 +680,7 @@ private enum ProceduralImageFactory {
                     } else {
                         eCtx.setFillColor(red: lum * 0.72, green: lum * 0.86, blue: lum, alpha: 1.0)
                     }
-                    eCtx.fill(pane.insetBy(dx: 2, dy: 2))
+                    eCtx.fill(pane.insetBy(dx: 1.5, dy: 1.5))
                 }
             }
         }
@@ -690,7 +695,7 @@ private enum ProceduralImageFactory {
 
         var rng = SeededGenerator(seed: 5005)
         // Vertical corrugated panels
-        let ribWidth: CGFloat = 8
+        let ribWidth: CGFloat = 6
         var x: CGFloat = 0
         while x < CGFloat(size) {
             ctx.setFillColor(red: 0.27, green: 0.28, blue: 0.29, alpha: 0.8)
@@ -701,11 +706,11 @@ private enum ProceduralImageFactory {
         }
 
         // Rust streaks & grime
-        for _ in 0..<28 {
+        for _ in 0..<18 {
             let rx = CGFloat(rng.nextFloat()) * CGFloat(size)
             let ry = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let rw = CGFloat(rng.nextFloat(in: 6...24))
-            let rh = CGFloat(rng.nextFloat(in: 30...140))
+            let rw = CGFloat(rng.nextFloat(in: 4...16))
+            let rh = CGFloat(rng.nextFloat(in: 20...90))
             ctx.setFillColor(red: 0.38, green: 0.20, blue: 0.11, alpha: 0.26)
             ctx.fill(CGRect(x: rx, y: ry, width: rw, height: rh))
         }
@@ -714,8 +719,9 @@ private enum ProceduralImageFactory {
         ctx.setFillColor(red: 0.44, green: 0.43, blue: 0.41, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(size), height: CGFloat(size) * 0.22))
         ctx.setFillColor(red: 0.14, green: 0.17, blue: 0.19, alpha: 1.0)
+        let winStep = CGFloat(size) / 6.0
         for i in 0..<6 {
-            ctx.fill(CGRect(x: CGFloat(i) * 85 + 14, y: CGFloat(size) * 0.68, width: 58, height: 34))
+            ctx.fill(CGRect(x: CGFloat(i) * winStep + winStep * 0.16, y: CGFloat(size) * 0.68, width: winStep * 0.68, height: CGFloat(size) * 0.08))
         }
         return ctx.makeImage()
     }
@@ -748,7 +754,7 @@ private enum ProceduralImageFactory {
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 6006)
-        for _ in 0..<240 {
+        for _ in 0..<180 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
             let w = CGFloat(rng.nextFloat(in: 14...48))
@@ -766,7 +772,7 @@ private enum ProceduralImageFactory {
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 7007)
-        for _ in 0..<1800 {
+        for _ in 0..<700 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
             let d = CGFloat(rng.nextFloat(in: 2...7))
@@ -837,16 +843,24 @@ final class AtmosphereController {
     private let sunLightEntity = Entity()
     private let fillLightEntity = Entity()
     private let nightBounceLightEntity = Entity()
-    private let skyDomeEntity: ModelEntity
-    private let fogRingEntity: ModelEntity
-    private let rainShellA: ModelEntity
-    private let rainShellB: ModelEntity
+    private var skyDomeEntity: ModelEntity?
+    private var fogRingEntity: ModelEntity?
+    private var rainShellA: ModelEntity?
+    private var rainShellB: ModelEntity?
 
+    private var isSetUp: Bool = false
     private var rainPhase: Float = 0
     private var currentWeather: WeatherMode = .dusk
 
     init() {
+        // Keep init() completely free of RealityKit MeshResource / GPU allocations until RealityView mounts.
         rootEntity.name = "AtmosphereRoot"
+    }
+
+    /// Allocates lighting, sky dome, distance fog veil, and rain streak meshes once RealityView's Metal device is active.
+    func setupIfNeeded() {
+        guard !isSetUp else { return }
+        isSetUp = true
 
         // Directional Sun / Moon with player-tracking shadow frustum
         sunLightEntity.name = "SunDirectionalLight"
@@ -870,15 +884,17 @@ final class AtmosphereController {
 
         // Sky dome hemisphere (inward-facing triangles)
         let skyMesh = AtmosphereController.buildInwardDomeMesh(radius: 1350, rings: 12, segments: 28)
-        skyDomeEntity = ModelEntity(mesh: skyMesh, materials: [UnlitMaterial(color: .black)])
-        skyDomeEntity.name = "SkyDome"
-        rootEntity.addChild(skyDomeEntity)
+        let sky = ModelEntity(mesh: skyMesh, materials: [UnlitMaterial(color: UIColor(red: 0.58, green: 0.34, blue: 0.25, alpha: 1.0))])
+        sky.name = "SkyDome"
+        rootEntity.addChild(sky)
+        skyDomeEntity = sky
 
         // Distance atmospheric fog cylinder around active chunk horizon
         let fogMesh = AtmosphereController.buildFogCylinderMesh(radius: 560, height: 220, segments: 32)
-        fogRingEntity = ModelEntity(mesh: fogMesh, materials: [UnlitMaterial(color: .gray)])
-        fogRingEntity.name = "DistanceFogVeil"
-        rootEntity.addChild(fogRingEntity)
+        let fog = ModelEntity(mesh: fogMesh, materials: [UnlitMaterial(color: .gray)])
+        fog.name = "DistanceFogVeil"
+        rootEntity.addChild(fog)
+        fogRingEntity = fog
 
         // Dual scrolling rain streak meshes (zero per-frame allocations)
         let rainMesh = AtmosphereController.buildRainStreaksMesh(count: 180, radius: 34, height: 26)
@@ -886,16 +902,19 @@ final class AtmosphereController {
         rainMat.blending = .transparent(opacity: .init(floatLiteral: 0.34))
         rainMat.faceCulling = .none
 
-        rainShellA = ModelEntity(mesh: rainMesh, materials: [rainMat])
-        rainShellB = ModelEntity(mesh: rainMesh, materials: [rainMat])
-        rainShellA.isEnabled = false
-        rainShellB.isEnabled = false
-        rootEntity.addChild(rainShellA)
-        rootEntity.addChild(rainShellB)
+        let rA = ModelEntity(mesh: rainMesh, materials: [rainMat])
+        let rB = ModelEntity(mesh: rainMesh, materials: [rainMat])
+        rA.isEnabled = false
+        rB.isEnabled = false
+        rootEntity.addChild(rA)
+        rootEntity.addChild(rB)
+        rainShellA = rA
+        rainShellB = rB
     }
 
     func apply(weather: WeatherMode, materials: MaterialCatalog) {
         currentWeather = weather
+        guard isSetUp else { return }
 
         switch weather {
         case .day:
@@ -972,10 +991,10 @@ final class AtmosphereController {
             skyMat.color = .init(tint: fallback)
         }
         skyMat.faceCulling = .none
-        skyDomeEntity.model?.materials = [skyMat]
+        skyDomeEntity?.model?.materials = [skyMat]
 
-        rainShellA.isEnabled = weather.isRainy
-        rainShellB.isEnabled = weather.isRainy
+        rainShellA?.isEnabled = weather.isRainy
+        rainShellB?.isEnabled = weather.isRainy
     }
 
     private func applyFogMaterial(color: UIColor, opacityScale: Float, alphaTex: TextureResource?) {
@@ -986,17 +1005,19 @@ final class AtmosphereController {
             fogMat.blending = .transparent(opacity: .init(floatLiteral: opacityScale * 0.5))
         }
         fogMat.faceCulling = .none
-        fogRingEntity.model?.materials = [fogMat]
+        fogRingEntity?.model?.materials = [fogMat]
     }
 
     func update(playerPosition: SIMD3<Float>, dt: Float) {
+        guard isSetUp else { return }
+
         // Keep shadow-casting sun anchored near the player for crisp shadows anywhere in the 10km city
         sunLightEntity.position = SIMD3<Float>(playerPosition.x, playerPosition.y + 80.0, playerPosition.z)
         nightBounceLightEntity.position = SIMD3<Float>(playerPosition.x, playerPosition.y + 8.5, playerPosition.z)
 
         // Keep sky dome and distance fog centered on player XZ
-        skyDomeEntity.position = SIMD3<Float>(playerPosition.x, -40.0, playerPosition.z)
-        fogRingEntity.position = SIMD3<Float>(playerPosition.x, max(-10.0, playerPosition.y - 24.0), playerPosition.z)
+        skyDomeEntity?.position = SIMD3<Float>(playerPosition.x, -40.0, playerPosition.z)
+        fogRingEntity?.position = SIMD3<Float>(playerPosition.x, max(-10.0, playerPosition.y - 24.0), playerPosition.z)
 
         // Animate dual-layer falling rain streaks
         if currentWeather.isRainy {
@@ -1004,8 +1025,8 @@ final class AtmosphereController {
             rainPhase = (rainPhase + dt * 28.0).truncatingRemainder(dividingBy: cycleHeight)
             let baseX = playerPosition.x
             let baseZ = playerPosition.z
-            rainShellA.position = SIMD3<Float>(baseX, playerPosition.y + cycleHeight * 0.5 - rainPhase, baseZ)
-            rainShellB.position = SIMD3<Float>(baseX, playerPosition.y + cycleHeight * 1.5 - rainPhase, baseZ)
+            rainShellA?.position = SIMD3<Float>(baseX, playerPosition.y + cycleHeight * 0.5 - rainPhase, baseZ)
+            rainShellB?.position = SIMD3<Float>(baseX, playerPosition.y + cycleHeight * 1.5 - rainPhase, baseZ)
         }
     }
 

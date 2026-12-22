@@ -39,6 +39,28 @@ struct MeshBufferData: Sendable {
         indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
     }
 
+    mutating func addTriangle(
+        _ p0: SIMD3<Float>,
+        _ p1: SIMD3<Float>,
+        _ p2: SIMD3<Float>,
+        normal: SIMD3<Float>,
+        uv0: SIMD2<Float> = SIMD2<Float>(0, 0),
+        uv1: SIMD2<Float> = SIMD2<Float>(1, 0),
+        uv2: SIMD2<Float> = SIMD2<Float>(0, 1)
+    ) {
+        let base = UInt32(positions.count)
+        positions.append(p0)
+        positions.append(p1)
+        positions.append(p2)
+        normals.append(normal)
+        normals.append(normal)
+        normals.append(normal)
+        uvs.append(uv0)
+        uvs.append(uv1)
+        uvs.append(uv2)
+        indices.append(contentsOf: [base, base + 1, base + 2])
+    }
+
     mutating func addBox(
         center: SIMD3<Float>,
         size: SIMD3<Float>,
@@ -833,8 +855,8 @@ private enum ChunkGeometryGenerator {
                 plazaBuf.normals.append(contentsOf: [[0, 1, 0], [0, 1, 0], [0, 1, 0]])
                 plazaBuf.uvs.append(contentsOf: [[0.5, 0.5], [cos(a1) * 4, sin(a1) * 4], [cos(a0) * 4, sin(a0) * 4]])
                 plazaBuf.indices.append(contentsOf: [baseIdx, baseIdx + 1, baseIdx + 2])
-                groundCol.addQuad(
-                    centerTop, p1, p0, centerTop,
+                groundCol.addTriangle(
+                    centerTop, p1, p0,
                     normal: SIMD3<Float>(0, 1, 0)
                 )
             }
@@ -1122,11 +1144,16 @@ final class ChunkStreamer {
 
     private var loadedChunks: [ChunkCoord: LoadedChunk] = [:]
     private var inFlightBuilds: [ChunkCoord: Task<Void, Never>] = [:]
+    private var pendingBuildQueue: [(coord: ChunkCoord, needsPhysics: Bool)] = []
+    private var starterPadEntity: Entity?
     private var lastCenterChunk: ChunkCoord?
+    private var streamingEnabled: Bool = false
 
     /// Visual radius 2 -> 5x5 chunks (2000m x 2000m skyline); Physics radius 1 -> 3x3 chunks (1200m x 1200m).
     private let visualRadius: Int = 2
     private let physicsRadius: Int = 1
+    /// Cap concurrent background chunk geometry & collider builds to prevent Playgrounds/iPad watchdog stalls.
+    private let maxConcurrentBuilds: Int = 2
 
     var activeChunkCount: Int { loadedChunks.count }
 
@@ -1136,29 +1163,83 @@ final class ChunkStreamer {
         rootEntity.name = "CityChunkRoot"
     }
 
-    /// Synchronously primes the spawn chunk (with static mesh colliders) so the player spawns on solid road geometry immediately.
+    /// Mounts a lightweight grounded asphalt pad + box collider synchronously on Frame 1 so player & starter vehicle are immediately visible and playable before Chunk (0, 0) finishes cooking.
+    func mountStarterPad(at worldPosition: SIMD3<Float>) {
+        removeStarterPad()
+        let groundY = city.fallbackDrivableHeight(at: worldPosition)
+        let padRoot = Entity()
+        padRoot.name = "StarterGroundPad"
+
+        let padMesh = MeshResource.generateBox(width: 240, height: 0.4, depth: 240)
+        let padModel = ModelEntity(mesh: padMesh, materials: [materials.material(for: .asphalt)])
+        padModel.position = SIMD3<Float>(worldPosition.x, groundY - 0.2, worldPosition.z)
+        padModel.components.set(CollisionComponent(
+            shapes: [ShapeResource.generateBox(width: 240, height: 0.4, depth: 240)],
+            mode: .default,
+            filter: CollisionFilter(group: GameCollisionGroup.worldGround, mask: .all)
+        ))
+        padModel.components.set(PhysicsBodyComponent(
+            massProperties: .default,
+            material: .generate(staticFriction: 0.75, dynamicFriction: 0.65, restitution: 0.04),
+            mode: .static
+        ))
+        padRoot.addChild(padModel)
+
+        rootEntity.addChild(padRoot)
+        starterPadEntity = padRoot
+    }
+
+    func removeStarterPad() {
+        starterPadEntity?.removeFromParent()
+        starterPadEntity = nil
+    }
+
+    /// Builds the spawn chunk (with sanitized static mesh colliders) asynchronously, swaps out the temporary starter pad, then gently queues surrounding chunks 2-at-a-time.
     func preloadSpawnArea(at worldPosition: SIMD3<Float>) async {
         let center = chunkCoord(for: worldPosition)
         lastCenterChunk = center
+        streamingEnabled = true
 
-        // Build center chunk + colliders eagerly before simulation starts
-        let centerData = await Task.detached(priority: .userInitiated) { [city] in
-            ChunkGeometryGenerator.buildChunk(coord: center, city: city)
+        // Build center chunk + colliders eagerly so Downtown Plaza, curbs, and roads stream in first
+        let cityRef = self.city
+        let centerData = await Task.detached(priority: .userInitiated) {
+            ChunkGeometryGenerator.buildChunk(coord: center, city: cityRef)
         }.value
+
+        guard !Task.isCancelled else { return }
 
         let loaded = mountVisualChunk(centerData)
         loadedChunks[center] = loaded
         await attachCollidersAsync(to: loaded)
 
-        // Kick off remaining 5x5 surrounding chunks asynchronously
+        guard !Task.isCancelled else { return }
+        removeStarterPad()
+
+        // Queue remaining 5x5 surrounding chunks nearest-first with bounded concurrency
         streamAround(worldPosition: worldPosition, forceCheck: true)
     }
 
     func update(playerPosition: SIMD3<Float>) {
+        guard streamingEnabled else { return }
         streamAround(worldPosition: playerPosition, forceCheck: false)
     }
 
+    func cancelAllWork() {
+        streamingEnabled = false
+        pendingBuildQueue.removeAll()
+        for task in inFlightBuilds.values {
+            task.cancel()
+        }
+        inFlightBuilds.removeAll()
+        for chunk in loadedChunks.values {
+            chunk.colliderTask?.cancel()
+        }
+    }
+
     func refreshMaterials() {
+        if let padModel = starterPadEntity?.children.first as? ModelEntity {
+            padModel.model?.materials = [materials.material(for: .asphalt)]
+        }
         for chunk in loadedChunks.values {
             for (bucket, modelEntity) in chunk.bucketEntities {
                 modelEntity.model?.materials = [materials.material(for: bucket)]
@@ -1187,7 +1268,7 @@ final class ChunkStreamer {
         }
     }
 
-    // MARK: Streaming Core
+    // MARK: Streaming Core (Bounded Concurrency Queue)
 
     private func chunkCoord(for pos: SIMD3<Float>) -> ChunkCoord {
         ChunkCoord(
@@ -1241,7 +1322,7 @@ final class ChunkStreamer {
             }
         }
 
-        // Spawn missing chunks sorted nearest-first so close roads stream first
+        // Rebuild pending queue sorted nearest-first (3x3 inner ring first, then 5x5 skyline)
         let missing = desiredVisual
             .filter { loadedChunks[$0] == nil && inFlightBuilds[$0] == nil }
             .sorted { a, b in
@@ -1250,8 +1331,17 @@ final class ChunkStreamer {
                 return da < db
             }
 
-        for coord in missing {
-            let needsPhysics = desiredPhysics.contains(coord)
+        pendingBuildQueue = missing.map { ($0, desiredPhysics.contains($0)) }
+        drainBuildQueue()
+    }
+
+    private func drainBuildQueue() {
+        while inFlightBuilds.count < maxConcurrentBuilds, !pendingBuildQueue.isEmpty {
+            let next = pendingBuildQueue.removeFirst()
+            let coord = next.coord
+            let needsPhysics = next.needsPhysics
+            guard loadedChunks[coord] == nil, inFlightBuilds[coord] == nil else { continue }
+
             let cityRef = self.city
             inFlightBuilds[coord] = Task { @MainActor [weak self] in
                 let built = await Task.detached(priority: needsPhysics ? .userInitiated : .utility) {
@@ -1259,17 +1349,15 @@ final class ChunkStreamer {
                 }.value
 
                 guard let self, !Task.isCancelled else { return }
-                self.inFlightBuilds.removeValue(forKey: coord)
-
                 let loaded = self.mountVisualChunk(built)
                 self.loadedChunks[coord] = loaded
 
                 if needsPhysics {
-                    loaded.colliderTask = Task { @MainActor [weak self, weak loaded] in
-                        guard let self, let loaded else { return }
-                        await self.attachCollidersAsync(to: loaded)
-                    }
+                    await self.attachCollidersAsync(to: loaded)
                 }
+
+                self.inFlightBuilds.removeValue(forKey: coord)
+                self.drainBuildQueue()
             }
         }
     }
@@ -1366,33 +1454,41 @@ final class ChunkStreamer {
         chunk.colliderTask = nil
     }
 
-    /// Safely partitions large buffers into UInt16-indexed batches and invokes ShapeResource.generateStaticMesh off-thread.
+    /// Filters degenerate / zero-area / non-finite triangles, packs into UInt16-safe batches, and invokes ShapeResource.generateStaticMesh off-thread.
     nonisolated private static func generateStaticShapes(from buffer: MeshBufferData) async -> [ShapeResource] {
-        guard buffer.indices.count >= 3 else { return [] }
+        guard buffer.indices.count >= 3, !buffer.positions.isEmpty else { return [] }
 
-        // Fast path when vertices fit inside UInt16
-        if buffer.positions.count <= Int(UInt16.max) {
-            let u16 = buffer.indices.map { UInt16($0) }
-            if let shape = try? await ShapeResource.generateStaticMesh(positions: buffer.positions, faceIndices: u16) {
-                return [shape]
-            }
-            return []
-        }
-
-        // Partition into UInt16-safe batches of triangles
         var result: [ShapeResource] = []
         var subPos: [SIMD3<Float>] = []
         var subIdx: [UInt16] = []
         var remap: [UInt32: UInt16] = [:]
+        let posCount = UInt32(buffer.positions.count)
         let triCount = buffer.indices.count / 3
+
+        subPos.reserveCapacity(min(buffer.positions.count, 16384))
+        subIdx.reserveCapacity(min(buffer.indices.count, 32768))
 
         for t in 0..<triCount {
             let i0 = buffer.indices[t * 3]
             let i1 = buffer.indices[t * 3 + 1]
             let i2 = buffer.indices[t * 3 + 2]
+            guard i0 < posCount && i1 < posCount && i2 < posCount else { continue }
+            guard i0 != i1 && i1 != i2 && i0 != i2 else { continue }
+
+            let p0 = buffer.positions[Int(i0)]
+            let p1 = buffer.positions[Int(i1)]
+            let p2 = buffer.positions[Int(i2)]
+            guard p0.x.isFinite && p0.y.isFinite && p0.z.isFinite &&
+                  p1.x.isFinite && p1.y.isFinite && p1.z.isFinite &&
+                  p2.x.isFinite && p2.y.isFinite && p2.z.isFinite else { continue }
+
+            // Reject degenerate / zero-area triangles so RealityKit physics BVH cooking never stalls
+            let crossVec = simd_cross(p1 - p0, p2 - p0)
+            guard simd_length_squared(crossVec) >= 1e-6 else { continue }
 
             if subPos.count + 3 >= Int(UInt16.max) - 4 {
-                if let shape = try? await ShapeResource.generateStaticMesh(positions: subPos, faceIndices: subIdx) {
+                if !subIdx.isEmpty,
+                   let shape = try? await ShapeResource.generateStaticMesh(positions: subPos, faceIndices: subIdx) {
                     result.append(shape)
                 }
                 subPos.removeAll(keepingCapacity: true)
