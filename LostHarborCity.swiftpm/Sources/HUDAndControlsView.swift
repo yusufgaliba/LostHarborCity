@@ -124,84 +124,41 @@ struct HUDAndControlsView: View {
 
     var body: some View {
         ZStack {
-            // 1. Background Right-Screen Camera Orbit Touch Area
             CameraOrbitDragPad(input: input)
                 .ignoresSafeArea()
 
-            // 2. Active Gameplay HUD Layer
             VStack(spacing: 0) {
-                topBar
+                HUDTopBarView(
+                    hud: hud,
+                    city: city,
+                    onWeatherSelected: onWeatherSelected
+                )
                 Spacer()
-                bottomControlsBar
+                HUDBottomControlsView(hud: hud, input: input)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
 
-            // 3. Non-Blocking Progressive Streaming Pill (visible briefly over live 3D scene)
             if let banner = hud.loadingBanner {
-                VStack {
-                    Spacer().frame(height: 18)
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .tint(.orange)
-                            .scaleEffect(0.75)
-                        Text(banner)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.70))
-                            .overlay(Capsule().stroke(Color.orange.opacity(0.55), lineWidth: 1))
-                    )
-                    Spacer()
-                }
-                .allowsHitTesting(false)
-                .transition(.opacity)
+                HUDLoadingBannerView(text: banner)
             }
 
-            // 4. Center Cinematic Toast Notification
             if let toast = hud.statusToast {
-                VStack {
-                    Spacer().frame(height: 68)
-                    Text(toast)
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 9)
-                        .background(
-                            Capsule()
-                                .fill(Color.black.opacity(0.78))
-                                .overlay(Capsule().stroke(Color.orange.opacity(0.65), lineWidth: 1.2))
-                        )
-                        .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
-                    Spacer()
-                }
-                .allowsHitTesting(false)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                HUDStatusToastView(text: toast)
             }
 
-            // 5. Slide-Over "Sürüş Ayarları" Drawer
             if hud.showTuningDrawer {
-                HStack {
-                    Spacer()
+                HUDDrawerContainer {
                     DrivingTuningDrawerView(
                         hud: hud,
                         onRepairAndUnflip: onRepairAndUnflip,
                         onClose: { hud.showTuningDrawer = false }
                     )
                 }
-                .padding(.trailing, 14)
-                .padding(.vertical, 14)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            // 6. Slide-Over "Asset Studio" Drawer
             if hud.showAssetStudioDrawer {
-                HStack {
-                    Spacer()
+                HUDDrawerContainer {
                     AssetStudioDrawerView(
                         hud: hud,
                         onPickFileForSlot: { slotKey in
@@ -213,9 +170,6 @@ struct HUDAndControlsView: View {
                         onClose: { hud.showAssetStudioDrawer = false }
                     )
                 }
-                .padding(.trailing, 14)
-                .padding(.vertical, 14)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: hud.showTuningDrawer)
@@ -233,246 +187,358 @@ struct HUDAndControlsView: View {
             }
         }
     }
+}
 
-    // MARK: Top HUD Row (Minimap + Wanted Stars + Weather / Drawers / FPS)
+// MARK: - Modular HUD Subviews (Fast Type-Checking on iPad Swift Playgrounds)
 
-    private var topBar: some View {
+private struct HUDDrawerContainer<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack {
+            Spacer()
+            content()
+        }
+        .padding(.trailing, 14)
+        .padding(.vertical, 14)
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+}
+
+private struct HUDLoadingBannerView: View {
+    let text: String
+
+    var body: some View {
+        VStack {
+            Spacer().frame(height: 18)
+            HStack(spacing: 8) {
+                ProgressView()
+                    .tint(.orange)
+                    .scaleEffect(0.75)
+                Text(text)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.70))
+                    .overlay(Capsule().stroke(Color.orange.opacity(0.55), lineWidth: 1))
+            )
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
+private struct HUDStatusToastView: View {
+    let text: String
+
+    var body: some View {
+        VStack {
+            Spacer().frame(height: 68)
+            Text(text)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .background(
+                    Capsule()
+                        .fill(Color.black.opacity(0.78))
+                        .overlay(Capsule().stroke(Color.orange.opacity(0.65), lineWidth: 1.2))
+                )
+                .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+}
+
+private struct HUDTopBarView: View {
+    @ObservedObject var hud: GameHUDState
+    let city: CityWorldData
+    let onWeatherSelected: (WeatherMode) -> Void
+
+    var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Left: Custom Canvas Radar Minimap + District Name + Vehicle Health
-            VStack(alignment: .leading, spacing: 6) {
-                CityMinimapView(
-                    city: city,
-                    playerPos: hud.playerPosition2D,
-                    playerHeading: hud.playerHeading,
-                    blips: hud.minimapBlips,
-                    policeFlashPhase: hud.policeFlashPhase,
-                    wantedStars: hud.wantedStars
-                )
-                .frame(width: 162, height: 162)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(hud.districtName)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.96, green: 0.85, blue: 0.62))
-                        .lineLimit(1)
-
-                    if hud.isDriving {
-                        HStack(spacing: 6) {
-                            Image(systemName: "wrench.and.screwdriver.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(hud.vehicleHealth < 0.45 ? .red : .white.opacity(0.7))
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.white.opacity(0.15))
-                                    Capsule()
-                                        .fill(hud.vehicleHealth < 0.4 ? Color.red : Color.green.opacity(0.85))
-                                        .frame(width: geo.size.width * CGFloat(clampf(hud.vehicleHealth, 0, 1)))
-                                }
-                            }
-                            .frame(height: 5)
-                        }
-                        .frame(width: 152)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.black.opacity(0.66))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.14), lineWidth: 1))
-                )
-            }
-
+            HUDMinimapClusterView(hud: hud, city: city)
             Spacer()
-
-            // Center: 3-Star Wanted Indicator ("Aranma Seviyesi")
             if hud.wantedStars > 0 {
-                VStack(spacing: 4) {
-                    Text("ARANMA SEVİYESİ")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(1.4)
-                        .foregroundStyle(.white.opacity(0.82))
-                    HStack(spacing: 6) {
-                        ForEach(1...3, id: \.self) { star in
-                            Image(systemName: star <= hud.wantedStars ? "star.fill" : "star")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(
-                                    star <= hud.wantedStars
-                                        ? (hud.policeFlashPhase ? Color.red : Color.cyan)
-                                        : Color.white.opacity(0.25)
-                                )
-                                .shadow(color: star <= hud.wantedStars ? (hud.policeFlashPhase ? .red : .blue) : .clear, radius: 6)
-                        }
-                    }
-                    if hud.wantedCooldownProgress > 0.02 {
-                        ProgressView(value: Double(hud.wantedCooldownProgress))
-                            .progressViewStyle(.linear)
-                            .tint(.cyan)
-                            .frame(width: 100)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.black.opacity(0.72))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke((hud.policeFlashPhase ? Color.red : Color.blue).opacity(0.65), lineWidth: 1.4)
-                        )
+                HUDWantedBadgeView(
+                    stars: hud.wantedStars,
+                    flashPhase: hud.policeFlashPhase,
+                    cooldownProgress: hud.wantedCooldownProgress
                 )
             }
-
             Spacer()
+            HUDRightToolbarView(hud: hud, onWeatherSelected: onWeatherSelected)
+        }
+    }
+}
 
-            // Right: Weather Selector + FPS + Tuning & Asset Studio Drawers
-            VStack(alignment: .trailing, spacing: 8) {
-                HStack(spacing: 8) {
-                    // Weather mode segmented pill
-                    HStack(spacing: 2) {
-                        ForEach(WeatherMode.allCases) { mode in
-                            Button {
-                                onWeatherSelected(mode)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: mode.symbolName)
-                                        .font(.system(size: 11, weight: .semibold))
-                                    Text(mode.turkishTitle)
-                                        .font(.system(size: 11, weight: .semibold))
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .background(
-                                    Capsule()
-                                        .fill(hud.weatherMode == mode ? Color.orange.opacity(0.85) : Color.clear)
-                                )
-                                .foregroundStyle(hud.weatherMode == mode ? .black : .white.opacity(0.86))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(3)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.68))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    )
+private struct HUDMinimapClusterView: View {
+    @ObservedObject var hud: GameHUDState
+    let city: CityWorldData
 
-                    // FPS & Gamepad Telemetry Pill
-                    HStack(spacing: 6) {
-                        Text("\(hud.fps) FPS")
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(hud.fps >= 50 ? Color.green : Color.yellow)
-                        if hud.gamepadConnected {
-                            Image(systemName: "gamecontroller.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.68))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
-                    )
-                }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CityMinimapView(
+                city: city,
+                playerPos: hud.playerPosition2D,
+                playerHeading: hud.playerHeading,
+                blips: hud.minimapBlips,
+                policeFlashPhase: hud.policeFlashPhase,
+                wantedStars: hud.wantedStars
+            )
+            .frame(width: 162, height: 162)
 
-                // Drawer Toggle Chips
-                HStack(spacing: 8) {
-                    Button {
-                        hud.showAssetStudioDrawer = false
-                        hud.showTuningDrawer.toggle()
-                    } label: {
-                        Label("Sürüş Ayarları", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule()
-                                    .fill(hud.showTuningDrawer ? Color.orange.opacity(0.85) : Color.black.opacity(0.68))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                            )
-                    }
-                    .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(hud.districtName)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.96, green: 0.85, blue: 0.62))
+                    .lineLimit(1)
 
-                    Button {
-                        hud.showTuningDrawer = false
-                        hud.showAssetStudioDrawer.toggle()
-                    } label: {
-                        Label("Asset Studio", systemImage: "cube.transparent")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(
-                                Capsule()
-                                    .fill(hud.showAssetStudioDrawer ? Color.orange.opacity(0.85) : Color.black.opacity(0.68))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
-                            )
-                    }
-                    .buttonStyle(.plain)
+                if hud.isDriving {
+                    HUDVehicleHealthBar(health: hud.vehicleHealth)
                 }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.black.opacity(0.66))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.14), lineWidth: 1))
+            )
         }
     }
+}
 
-    // MARK: Bottom Controls (Context-Aware On-Foot vs Driving)
+private struct HUDVehicleHealthBar: View {
+    let health: Float
 
-    private var bottomControlsBar: some View {
-        HStack(alignment: .bottom) {
-            if hud.isDriving {
-                drivingLeftControls
-                Spacer()
-                drivingCenterDashboard
-                Spacer()
-                drivingRightControls
-            } else {
-                onFootLeftJoystick
-                Spacer()
-                onFootRightButtons
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "wrench.and.screwdriver.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(health < 0.45 ? .red : .white.opacity(0.7))
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.15))
+                    Capsule()
+                        .fill(health < 0.4 ? Color.red : Color.green.opacity(0.85))
+                        .frame(width: geo.size.width * CGFloat(clampf(health, 0, 1)))
+                }
+            }
+            .frame(height: 5)
+        }
+        .frame(width: 152)
+    }
+}
+
+private struct HUDWantedBadgeView: View {
+    let stars: Int
+    let flashPhase: Bool
+    let cooldownProgress: Float
+
+    var body: some View {
+        let activeColor: Color = flashPhase ? .red : .cyan
+        let borderColor: Color = flashPhase ? .red : .blue
+        VStack(spacing: 4) {
+            Text("ARANMA SEVİYESİ")
+                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .tracking(1.4)
+                .foregroundStyle(.white.opacity(0.82))
+            HStack(spacing: 6) {
+                ForEach(1...3, id: \.self) { star in
+                    let lit = star <= stars
+                    Image(systemName: lit ? "star.fill" : "star")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(lit ? activeColor : Color.white.opacity(0.25))
+                        .shadow(color: lit ? borderColor : .clear, radius: 6)
+                }
+            }
+            if cooldownProgress > 0.02 {
+                ProgressView(value: Double(cooldownProgress))
+                    .progressViewStyle(.linear)
+                    .tint(.cyan)
+                    .frame(width: 100)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.black.opacity(0.72))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor.opacity(0.65), lineWidth: 1.4))
+        )
     }
+}
 
-    // MARK: On-Foot Controls
+private struct HUDRightToolbarView: View {
+    @ObservedObject var hud: GameHUDState
+    let onWeatherSelected: (WeatherMode) -> Void
 
-    private var onFootLeftJoystick: some View {
-        FloatingVirtualJoystick { stickVec in
-            input.moveStick = stickVec
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            HStack(spacing: 8) {
+                HUDWeatherPickerPill(
+                    selectedMode: hud.weatherMode,
+                    onSelect: onWeatherSelected
+                )
+                HUDTelemetryPill(fps: hud.fps, gamepadConnected: hud.gamepadConnected)
+            }
+            HUDDrawerToggleBar(hud: hud)
         }
-        .frame(width: 176, height: 176)
     }
+}
 
-    private var onFootRightButtons: some View {
-        VStack(alignment: .trailing, spacing: 12) {
-            // Contextual [BİN / ÇAL] Carjacking Action Button
-            if hud.canEnterVehicle {
+private struct HUDWeatherPickerPill: View {
+    let selectedMode: WeatherMode
+    let onSelect: (WeatherMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(WeatherMode.allCases) { mode in
+                let isSelected = selectedMode == mode
                 Button {
-                    input.interactPressed = true
+                    onSelect(mode)
                 } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "car.side.fill")
-                            .font(.system(size: 17, weight: .bold))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("BİN / ÇAL")
-                                .font(.system(size: 13, weight: .black, design: .rounded))
-                            Text(hud.nearbyVehiclePrompt)
-                                .font(.system(size: 10, weight: .semibold))
-                                .opacity(0.9)
-                        }
+                    HStack(spacing: 4) {
+                        Image(systemName: mode.symbolName)
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(mode.turkishTitle)
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(
-                        Capsule()
-                            .fill(Color.orange)
-                            .shadow(color: .orange.opacity(0.45), radius: 10, y: 3)
-                    )
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(isSelected ? Color.orange.opacity(0.85) : Color.clear))
+                    .foregroundStyle(isSelected ? .black : .white.opacity(0.86))
                 }
                 .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.68))
+                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+        )
+    }
+}
+
+private struct HUDTelemetryPill: View {
+    let fps: Int
+    let gamepadConnected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(fps) FPS")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(fps >= 50 ? Color.green : Color.yellow)
+            if gamepadConnected {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.68))
+                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+        )
+    }
+}
+
+private struct HUDDrawerToggleBar: View {
+    @ObservedObject var hud: GameHUDState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HUDDrawerChipButton(
+                title: "Sürüş Ayarları",
+                systemImage: "slider.horizontal.3",
+                isActive: hud.showTuningDrawer
+            ) {
+                hud.showAssetStudioDrawer = false
+                hud.showTuningDrawer.toggle()
+            }
+
+            HUDDrawerChipButton(
+                title: "Asset Studio",
+                systemImage: "cube.transparent",
+                isActive: hud.showAssetStudioDrawer
+            ) {
+                hud.showTuningDrawer = false
+                hud.showAssetStudioDrawer.toggle()
+            }
+        }
+    }
+}
+
+private struct HUDDrawerChipButton: View {
+    let title: String
+    let systemImage: String
+    let isActive: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule()
+                        .fill(isActive ? Color.orange.opacity(0.85) : Color.black.opacity(0.68))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Bottom Controls Subviews (On-Foot vs Driving)
+
+private struct HUDBottomControlsView: View {
+    @ObservedObject var hud: GameHUDState
+    let input: ControlInputState
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            if hud.isDriving {
+                HUDDrivingLeftControlsView(hud: hud, input: input)
+                Spacer()
+                HUDDrivingDashboardView(hud: hud)
+                Spacer()
+                HUDDrivingRightControlsView(hud: hud, input: input)
+            } else {
+                FloatingVirtualJoystick { stickVec in
+                    input.moveStick = stickVec
+                }
+                .frame(width: 176, height: 176)
+                Spacer()
+                HUDOnFootRightButtonsView(hud: hud, input: input)
+            }
+        }
+    }
+}
+
+private struct HUDOnFootRightButtonsView: View {
+    @ObservedObject var hud: GameHUDState
+    let input: ControlInputState
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            if hud.canEnterVehicle {
+                HUDCarjackActionButton(prompt: hud.nearbyVehiclePrompt) {
+                    input.interactPressed = true
+                }
             }
 
             HStack(spacing: 14) {
@@ -485,33 +551,73 @@ struct HUDAndControlsView: View {
                     input.sprintRequested = pressed
                 }
 
-                Button {
+                HUDJumpCircleButton {
                     input.jumpPressed = true
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "arrow.up.to.line")
-                            .font(.system(size: 20, weight: .bold))
-                        Text("Zıpla")
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(width: 74, height: 74)
-                    .background(
-                        Circle()
-                            .fill(Color.black.opacity(0.68))
-                            .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 1.5))
-                    )
                 }
-                .buttonStyle(.plain)
             }
         }
     }
+}
 
-    // MARK: Driving Controls
+private struct HUDCarjackActionButton: View {
+    let prompt: String
+    let action: () -> Void
 
-    private var drivingLeftControls: some View {
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "car.side.fill")
+                    .font(.system(size: 17, weight: .bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("BİN / ÇAL")
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                    Text(prompt)
+                        .font(.system(size: 10, weight: .semibold))
+                        .opacity(0.9)
+                }
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(
+                Capsule()
+                    .fill(Color.orange)
+                    .shadow(color: .orange.opacity(0.45), radius: 10, y: 3)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct HUDJumpCircleButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: "arrow.up.to.line")
+                    .font(.system(size: 20, weight: .bold))
+                Text("Zıpla")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .frame(width: 74, height: 74)
+            .background(
+                Circle()
+                    .fill(Color.black.opacity(0.68))
+                    .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 1.5))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct HUDDrivingLeftControlsView: View {
+    @ObservedObject var hud: GameHUDState
+    let input: ControlInputState
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Switch between Left/Right Steering Buttons and Interactive Steering Wheel
             Button {
                 hud.steeringStyle = hud.steeringStyle == .buttons ? .wheel : .buttons
                 input.steerLeft = 0
@@ -551,8 +657,12 @@ struct HUDAndControlsView: View {
             }
         }
     }
+}
 
-    private var drivingCenterDashboard: some View {
+private struct HUDDrivingDashboardView: View {
+    @ObservedObject var hud: GameHUDState
+
+    var body: some View {
         VStack(spacing: 5) {
             Text(hud.vehicleName)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -573,16 +683,7 @@ struct HUDAndControlsView: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange))
             }
 
-            // RPM Bar
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14))
-                    Capsule()
-                        .fill(hud.rpmNormalized > 0.84 ? Color.red : Color.orange)
-                        .frame(width: geo.size.width * CGFloat(clampf(hud.rpmNormalized, 0.05, 1.0)))
-                }
-            }
-            .frame(width: 164, height: 6)
+            HUDRpmBarView(rpmNormalized: hud.rpmNormalized)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -593,72 +694,107 @@ struct HUDAndControlsView: View {
         )
         .allowsHitTesting(false)
     }
+}
 
-    private var drivingRightControls: some View {
+private struct HUDRpmBarView: View {
+    let rpmNormalized: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Capsule()
+                    .fill(rpmNormalized > 0.84 ? Color.red : Color.orange)
+                    .frame(width: geo.size.width * CGFloat(clampf(rpmNormalized, 0.05, 1.0)))
+            }
+        }
+        .frame(width: 164, height: 6)
+    }
+}
+
+private struct HUDDrivingRightControlsView: View {
+    @ObservedObject var hud: GameHUDState
+    let input: ControlInputState
+
+    var body: some View {
         VStack(alignment: .trailing, spacing: 10) {
-            // Tactical Utility Row: İn / Kamera / Farlar / Korna-Siren
-            HStack(spacing: 8) {
-                SmallTacticalButton(
-                    title: "İn",
-                    systemImage: "figure.walk",
-                    isActive: false
-                ) {
-                    input.interactPressed = true
-                }
+            HUDDrivingTacticalRow(hud: hud, input: input)
+            HUDDrivingPedalRow(input: input)
+        }
+    }
+}
 
-                SmallTacticalButton(
-                    title: "Kamera: \(hud.cameraMode.turkishTitle)",
-                    systemImage: "video.fill",
-                    isActive: false
-                ) {
-                    input.cycleCameraPressed = true
-                }
+private struct HUDDrivingTacticalRow: View {
+    @ObservedObject var hud: GameHUDState
+    let input: ControlInputState
 
-                SmallTacticalButton(
-                    title: "Farlar",
-                    systemImage: "headlight.high.beam.fill",
-                    isActive: hud.headlightsOn
-                ) {
-                    input.toggleHeadlightsPressed = true
-                }
-
-                SmallTacticalButton(
-                    title: hud.isPoliceVehicle ? "Siren" : "Korna",
-                    systemImage: hud.isPoliceVehicle ? "light.beacon.max.fill" : "speaker.wave.2.fill",
-                    isActive: hud.isPoliceVehicle && hud.sirenActive
-                ) {
-                    input.hornOrSirenPressed = true
-                }
+    var body: some View {
+        HStack(spacing: 8) {
+            SmallTacticalButton(
+                title: "İn",
+                systemImage: "figure.walk",
+                isActive: false
+            ) {
+                input.interactPressed = true
             }
 
-            // Pedals Row: El Freni + Progressive Fren/Geri + Progressive Gaz
-            HStack(alignment: .bottom, spacing: 12) {
-                HoldActionCircleButton(
-                    title: "El Freni",
-                    systemImage: "hand.raised.fill",
-                    accent: .red,
-                    size: 64
-                ) { pressed in
-                    input.handbrake = pressed
-                }
+            SmallTacticalButton(
+                title: "Kamera: \(hud.cameraMode.turkishTitle)",
+                systemImage: "video.fill",
+                isActive: false
+            ) {
+                input.cycleCameraPressed = true
+            }
 
-                ProgressivePedalView(
-                    title: "Fren / Geri",
-                    accent: .red,
-                    width: 68,
-                    height: 112
-                ) { value in
-                    input.brakeReverse = value
-                }
+            SmallTacticalButton(
+                title: "Farlar",
+                systemImage: "headlight.high.beam.fill",
+                isActive: hud.headlightsOn
+            ) {
+                input.toggleHeadlightsPressed = true
+            }
 
-                ProgressivePedalView(
-                    title: "Gaz",
-                    accent: .orange,
-                    width: 74,
-                    height: 136
-                ) { value in
-                    input.throttle = value
-                }
+            SmallTacticalButton(
+                title: hud.isPoliceVehicle ? "Siren" : "Korna",
+                systemImage: hud.isPoliceVehicle ? "light.beacon.max.fill" : "speaker.wave.2.fill",
+                isActive: hud.isPoliceVehicle && hud.sirenActive
+            ) {
+                input.hornOrSirenPressed = true
+            }
+        }
+    }
+}
+
+private struct HUDDrivingPedalRow: View {
+    let input: ControlInputState
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            HoldActionCircleButton(
+                title: "El Freni",
+                systemImage: "hand.raised.fill",
+                accent: .red,
+                size: 64
+            ) { pressed in
+                input.handbrake = pressed
+            }
+
+            ProgressivePedalView(
+                title: "Fren / Geri",
+                accent: .red,
+                width: 68,
+                height: 112
+            ) { value in
+                input.brakeReverse = value
+            }
+
+            ProgressivePedalView(
+                title: "Gaz",
+                accent: .orange,
+                width: 74,
+                height: 136
+            ) { value in
+                input.throttle = value
             }
         }
     }
@@ -677,114 +813,121 @@ struct CityMinimapView: View {
     private let viewRangeMeters: Float = 360.0
 
     var body: some View {
-        ZStack {
-            Canvas { context, size in
-                let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                let scale = Float(min(size.width, size.height) * 0.5) / viewRangeMeters
-                let cosH = cos(playerHeading)
-                let sinH = sin(playerHeading)
+        let borderColor: Color = wantedStars > 0
+            ? (policeFlashPhase ? Color.red.opacity(0.9) : Color.blue.opacity(0.9))
+            : Color.white.opacity(0.28)
+        let borderWidth: CGFloat = wantedStars > 0 ? 2.4 : 1.5
 
-                // World XZ -> Heading-Up Radar Screen Coordinates (player heading points UP = -Y on screen)
-                func project(_ world: SIMD2<Float>) -> CGPoint {
-                    let dx = world.x - playerPos.x
-                    let dz = world.y - playerPos.y
-                    // Rotate into player's local frame (forward = (sinH, cosH), right = (-cosH, sinH))
-                    let localRight = -dx * cosH + dz * sinH
-                    let localFwd = dx * sinH + dz * cosH
-                    return CGPoint(
-                        x: center.x + CGFloat(localRight * scale),
-                        y: center.y - CGFloat(localFwd * scale)
-                    )
-                }
-
-                // Dark urban radar base
-                let bgRect = CGRect(origin: .zero, size: size)
-                context.fill(Path(bgRect), with: .color(Color(red: 0.08, green: 0.09, blue: 0.11)))
-
-                // 1. Winding River / Harbor Channel
-                let riverPts = city.minimapRiverCenterline
-                if riverPts.count >= 2 {
-                    var riverPath = Path()
-                    riverPath.move(to: project(riverPts[0]))
-                    for pt in riverPts.dropFirst() {
-                        riverPath.addLine(to: project(pt))
-                    }
-                    let avgWidth = CGFloat(280.0 * scale)
-                    context.stroke(
-                        riverPath,
-                        with: .color(Color(red: 0.08, green: 0.24, blue: 0.36)),
-                        style: StrokeStyle(lineWidth: avgWidth, lineCap: .round, lineJoin: .round)
-                    )
-                }
-
-                // 2. Curved Non-Grid Road Splines, Bridges & Elevated Overpass
-                for (idx, line) in city.minimapSplines.enumerated() where line.count >= 2 {
-                    let spline = city.splines[idx]
-                    var path = Path()
-                    path.move(to: project(line[0]))
-                    for pt in line.dropFirst() {
-                        path.addLine(to: project(pt))
-                    }
-                    let roadColor: Color
-                    let lineW: CGFloat
-                    if spline.isBridge {
-                        roadColor = Color(red: 0.90, green: 0.78, blue: 0.50)
-                        lineW = 4.2
-                    } else if spline.isElevated {
-                        roadColor = Color(red: 0.72, green: 0.75, blue: 0.80)
-                        lineW = 3.8
-                    } else if spline.kind == .grandBoulevard || spline.kind == .roundabout {
-                        roadColor = Color(white: 0.62)
-                        lineW = 4.0
-                    } else {
-                        roadColor = Color(white: 0.42)
-                        lineW = 2.6
-                    }
-                    context.stroke(
-                        path,
-                        with: .color(roadColor),
-                        style: StrokeStyle(lineWidth: lineW, lineCap: .round, lineJoin: .round)
-                    )
-                }
-
-                // 3. Nearby Vehicles & Flashing Red/Blue Police Blips
-                for blip in blips {
-                    let pt = project(blip.position)
-                    let r: CGFloat = (blip.kind == .policeChase) ? 4.5 : 3.0
-                    let color: Color
-                    switch blip.kind {
-                    case .civilianCar: color = Color.white.opacity(0.65)
-                    case .parkedCar: color = Color.orange.opacity(0.75)
-                    case .policePatrol: color = Color.cyan.opacity(0.85)
-                    case .policeChase: color = policeFlashPhase ? Color.red : Color.blue
-                    case .pedestrian: color = Color.gray
-                    }
-                    let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(color))
-                }
-
-                // 4. Player Heading Chevron Arrow at Center
-                var arrow = Path()
-                arrow.move(to: CGPoint(x: center.x, y: center.y - 8))
-                arrow.addLine(to: CGPoint(x: center.x + 6, y: center.y + 6))
-                arrow.addLine(to: CGPoint(x: center.x, y: center.y + 3))
-                arrow.addLine(to: CGPoint(x: center.x - 6, y: center.y + 6))
-                arrow.closeSubpath()
-                context.fill(arrow, with: .color(.orange))
-                context.stroke(arrow, with: .color(.white), lineWidth: 1.0)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(
-                        wantedStars > 0
-                            ? (policeFlashPhase ? Color.red.opacity(0.9) : Color.blue.opacity(0.9))
-                            : Color.white.opacity(0.28),
-                        lineWidth: wantedStars > 0 ? 2.4 : 1.5
-                    )
-            )
-            .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
+        Canvas { context, size in
+            drawRadar(in: &context, size: size)
         }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(borderColor, lineWidth: borderWidth)
+        )
+        .shadow(color: .black.opacity(0.6), radius: 10, y: 4)
+    }
+
+    private func project(_ world: SIMD2<Float>, center: CGPoint, scale: Float, cosH: Float, sinH: Float) -> CGPoint {
+        let dx = world.x - playerPos.x
+        let dz = world.y - playerPos.y
+        let localRight = -dx * cosH + dz * sinH
+        let localFwd = dx * sinH + dz * cosH
+        return CGPoint(
+            x: center.x + CGFloat(localRight * scale),
+            y: center.y - CGFloat(localFwd * scale)
+        )
+    }
+
+    private func drawRadar(in context: inout GraphicsContext, size: CGSize) {
+        let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        let scale = Float(min(size.width, size.height) * 0.5) / viewRangeMeters
+        let cosH = cos(playerHeading)
+        let sinH = sin(playerHeading)
+
+        let bgRect = CGRect(origin: .zero, size: size)
+        context.fill(Path(bgRect), with: .color(Color(red: 0.08, green: 0.09, blue: 0.11)))
+
+        drawRiver(in: &context, center: center, scale: scale, cosH: cosH, sinH: sinH)
+        drawRoads(in: &context, center: center, scale: scale, cosH: cosH, sinH: sinH)
+        drawBlips(in: &context, center: center, scale: scale, cosH: cosH, sinH: sinH)
+        drawPlayerArrow(in: &context, center: center)
+    }
+
+    private func drawRiver(in context: inout GraphicsContext, center: CGPoint, scale: Float, cosH: Float, sinH: Float) {
+        let riverPts = city.minimapRiverCenterline
+        guard riverPts.count >= 2 else { return }
+        var riverPath = Path()
+        riverPath.move(to: project(riverPts[0], center: center, scale: scale, cosH: cosH, sinH: sinH))
+        for pt in riverPts.dropFirst() {
+            riverPath.addLine(to: project(pt, center: center, scale: scale, cosH: cosH, sinH: sinH))
+        }
+        let avgWidth = CGFloat(280.0 * scale)
+        context.stroke(
+            riverPath,
+            with: .color(Color(red: 0.08, green: 0.24, blue: 0.36)),
+            style: StrokeStyle(lineWidth: avgWidth, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    private func drawRoads(in context: inout GraphicsContext, center: CGPoint, scale: Float, cosH: Float, sinH: Float) {
+        for (idx, line) in city.minimapSplines.enumerated() where line.count >= 2 {
+            let spline = city.splines[idx]
+            var path = Path()
+            path.move(to: project(line[0], center: center, scale: scale, cosH: cosH, sinH: sinH))
+            for pt in line.dropFirst() {
+                path.addLine(to: project(pt, center: center, scale: scale, cosH: cosH, sinH: sinH))
+            }
+            let roadColor: Color
+            let lineW: CGFloat
+            if spline.isBridge {
+                roadColor = Color(red: 0.90, green: 0.78, blue: 0.50)
+                lineW = 4.2
+            } else if spline.isElevated {
+                roadColor = Color(red: 0.72, green: 0.75, blue: 0.80)
+                lineW = 3.8
+            } else if spline.kind == .grandBoulevard || spline.kind == .roundabout {
+                roadColor = Color(white: 0.62)
+                lineW = 4.0
+            } else {
+                roadColor = Color(white: 0.42)
+                lineW = 2.6
+            }
+            context.stroke(
+                path,
+                with: .color(roadColor),
+                style: StrokeStyle(lineWidth: lineW, lineCap: .round, lineJoin: .round)
+            )
+        }
+    }
+
+    private func drawBlips(in context: inout GraphicsContext, center: CGPoint, scale: Float, cosH: Float, sinH: Float) {
+        for blip in blips {
+            let pt = project(blip.position, center: center, scale: scale, cosH: cosH, sinH: sinH)
+            let r: CGFloat = (blip.kind == .policeChase) ? 4.5 : 3.0
+            let color: Color
+            switch blip.kind {
+            case .civilianCar: color = Color.white.opacity(0.65)
+            case .parkedCar: color = Color.orange.opacity(0.75)
+            case .policePatrol: color = Color.cyan.opacity(0.85)
+            case .policeChase: color = policeFlashPhase ? Color.red : Color.blue
+            case .pedestrian: color = Color.gray
+            }
+            let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
+            context.fill(Path(ellipseIn: rect), with: .color(color))
+        }
+    }
+
+    private func drawPlayerArrow(in context: inout GraphicsContext, center: CGPoint) {
+        var arrow = Path()
+        arrow.move(to: CGPoint(x: center.x, y: center.y - 8))
+        arrow.addLine(to: CGPoint(x: center.x + 6, y: center.y + 6))
+        arrow.addLine(to: CGPoint(x: center.x, y: center.y + 3))
+        arrow.addLine(to: CGPoint(x: center.x - 6, y: center.y + 6))
+        arrow.closeSubpath()
+        context.fill(arrow, with: .color(.orange))
+        context.stroke(arrow, with: .color(.white), lineWidth: 1.0)
     }
 }
 
@@ -1081,6 +1224,78 @@ private struct SmallTacticalButton: View {
 
 // MARK: - Live "Sürüş Ayarları" Drawer
 
+private struct HUDDrawerHeaderRow: View {
+    let title: String
+    let systemImage: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+            Spacer()
+            Button(action: onClose) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct HUDTuningSliderRow: View {
+    let title: String
+    @Binding var value: Float
+    let range: ClosedRange<Float>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                Spacer()
+                Text(String(format: "%.2fx", value))
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.orange)
+            }
+            Slider(value: $value, in: range)
+                .tint(.orange)
+        }
+    }
+}
+
+private struct HUDTuningFooterButtons: View {
+    let onReset: () -> Void
+    let onRepairAndUnflip: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onReset) {
+                Text("Varsayılan")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onRepairAndUnflip) {
+                Text("Aracı Onar / Düzelt")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 private struct DrivingTuningDrawerView: View {
     @ObservedObject var hud: GameHUDState
     let onRepairAndUnflip: () -> Void
@@ -1088,37 +1303,30 @@ private struct DrivingTuningDrawerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Sürüş Ayarları", systemImage: "slider.horizontal.3")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-            }
+            HUDDrawerHeaderRow(
+                title: "Sürüş Ayarları",
+                systemImage: "slider.horizontal.3",
+                onClose: onClose
+            )
 
             Divider().overlay(Color.white.opacity(0.15))
 
-            tuningSlider(
+            HUDTuningSliderRow(
                 title: "Süspansiyon Sertliği",
                 value: $hud.tuning.suspensionStiffnessScale,
                 range: 0.60...1.60
             )
-            tuningSlider(
+            HUDTuningSliderRow(
                 title: "Gövde Yatması",
                 value: $hud.tuning.bodyRollIntensity,
                 range: 0.50...1.80
             )
-            tuningSlider(
+            HUDTuningSliderRow(
                 title: "Arka Kayma / Drift",
                 value: $hud.tuning.rearDriftFactor,
                 range: 0.60...1.80
             )
-            tuningSlider(
+            HUDTuningSliderRow(
                 title: "Motor Gücü",
                 value: $hud.tuning.enginePowerScale,
                 range: 0.70...1.50
@@ -1126,29 +1334,10 @@ private struct DrivingTuningDrawerView: View {
 
             Spacer()
 
-            HStack(spacing: 10) {
-                Button {
-                    hud.tuning = DrivingTuning()
-                } label: {
-                    Text("Varsayılan")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
-                }
-                .buttonStyle(.plain)
-
-                Button(action: onRepairAndUnflip) {
-                    Text("Aracı Onar / Düzelt")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange))
-                }
-                .buttonStyle(.plain)
-            }
+            HUDTuningFooterButtons(
+                onReset: { hud.tuning = DrivingTuning() },
+                onRepairAndUnflip: onRepairAndUnflip
+            )
         }
         .padding(16)
         .frame(width: 310)
@@ -1158,22 +1347,6 @@ private struct DrivingTuningDrawerView: View {
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.18), lineWidth: 1.2))
         )
         .shadow(color: .black.opacity(0.6), radius: 18)
-    }
-
-    private func tuningSlider(title: String, value: Binding<Float>, range: ClosedRange<Float>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
-                Spacer()
-                Text(String(format: "%.2fx", value.wrappedValue))
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.orange)
-            }
-            Slider(value: value, in: range)
-                .tint(.orange)
-        }
     }
 }
 
@@ -1188,102 +1361,28 @@ private struct AssetStudioDrawerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Asset Studio (.usdz)", systemImage: "cube.transparent")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-            }
+            HUDDrawerHeaderRow(
+                title: "Asset Studio (.usdz)",
+                systemImage: "cube.transparent",
+                onClose: onClose
+            )
 
-            // GitHub Manifest URL & Trigger
-            VStack(alignment: .leading, spacing: 6) {
-                Text("GitHub Manifest URL")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.78))
-                TextField("https://raw.githubusercontent.com/.../manifest.json", text: $hud.githubManifestURL)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-
-                HStack(spacing: 8) {
-                    Button {
-                        onSyncGitHub(hud.githubManifestURL)
-                    } label: {
-                        HStack(spacing: 6) {
-                            if hud.isSyncingAssets {
-                                ProgressView().tint(.black).scaleEffect(0.75)
-                            } else {
-                                Image(systemName: "arrow.triangle.2.circlepath")
-                            }
-                            Text("GitHub'dan Senkronize Et")
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(Color.orange))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(hud.isSyncingAssets)
-
-                    Button(action: onClearImports) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.65)))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Text(hud.syncStatusMessage)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.orange.opacity(0.92))
-                    .lineLimit(2)
-            }
+            AssetGitHubSyncPanel(
+                hud: hud,
+                onSyncGitHub: onSyncGitHub,
+                onClearImports: onClearImports
+            )
 
             Divider().overlay(Color.white.opacity(0.15))
 
-            // Per-Slot .fileImporter List
             ScrollView {
                 VStack(spacing: 7) {
                     ForEach(AssetImporterManager.allStandardSlotKeys, id: \.self) { slotKey in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(AssetImporterManager.turkishLabel(for: slotKey))
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
-                                Text("\(slotKey).usdz • \(hud.loadedAssetSummary[slotKey] ?? "Prosedürel")")
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.62))
-                            }
-                            Spacer()
-                            Button {
-                                onPickFileForSlot(slotKey)
-                            } label: {
-                                Text("Seç")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 6)
-                                    .background(Capsule().fill(Color.orange))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+                        AssetSlotRowView(
+                            slotKey: slotKey,
+                            statusText: hud.loadedAssetSummary[slotKey] ?? "Prosedürel",
+                            onPick: { onPickFileForSlot(slotKey) }
+                        )
                     }
                 }
             }
@@ -1296,5 +1395,96 @@ private struct AssetStudioDrawerView: View {
                 .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.white.opacity(0.18), lineWidth: 1.2))
         )
         .shadow(color: .black.opacity(0.6), radius: 18)
+    }
+}
+
+private struct AssetGitHubSyncPanel: View {
+    @ObservedObject var hud: GameHUDState
+    let onSyncGitHub: (String) -> Void
+    let onClearImports: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("GitHub Manifest URL")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white.opacity(0.78))
+            TextField("https://raw.githubusercontent.com/.../manifest.json", text: $hud.githubManifestURL)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+
+            HStack(spacing: 8) {
+                Button {
+                    onSyncGitHub(hud.githubManifestURL)
+                } label: {
+                    HStack(spacing: 6) {
+                        if hud.isSyncingAssets {
+                            ProgressView().tint(.black).scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                        Text("GitHub'dan Senkronize Et")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.orange))
+                }
+                .buttonStyle(.plain)
+                .disabled(hud.isSyncingAssets)
+
+                Button(action: onClearImports) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(Color.red.opacity(0.65)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text(hud.syncStatusMessage)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color.orange.opacity(0.92))
+                .lineLimit(2)
+        }
+    }
+}
+
+private struct AssetSlotRowView: View {
+    let slotKey: String
+    let statusText: String
+    let onPick: () -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AssetImporterManager.turkishLabel(for: slotKey))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("\(slotKey).usdz • \(statusText)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+            Spacer()
+            Button(action: onPick) {
+                Text("Seç")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.orange))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
     }
 }

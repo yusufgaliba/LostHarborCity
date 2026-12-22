@@ -116,76 +116,95 @@ final class CityWorldData: @unchecked Sendable {
         var builtSplines: [RoadSpline] = []
         var nextID = 0
 
-        func addSpline(
-            name: String,
-            kind: RoadKind,
-            controlPoints: [SIMD3<Float>],
-            closed: Bool = false,
-            oneWay: Bool = false,
-            roadWidth: Float,
-            sidewalkWidth: Float,
-            curbHeight: Float = 0.14,
-            laneCount: Int = 2,
-            speedLimitMS: Float = 16.0,
-            isElevated: Bool = false,
-            isBridge: Bool = false,
-            hasGuardrails: Bool = false,
-            hasRetainingWall: Bool = false,
-            stepMeters: Float = 10.0,
-            useExplicitY: Bool = false
-        ) {
-            let samples = CityWorldData.sampleCatmullRom(
-                controlPoints: controlPoints,
-                closed: closed,
-                roadHalfWidth: roadWidth * 0.5,
-                sidewalkWidth: sidewalkWidth,
-                curbHeight: curbHeight,
-                stepMeters: stepMeters,
-                useExplicitY: useExplicitY
-            )
-            guard samples.count >= 2 else { return }
-            var minP = SIMD2<Float>(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
-            var maxP = SIMD2<Float>(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
-            let pad = roadWidth * 0.5 + sidewalkWidth + 8.0
-            for s in samples {
-                minP.x = min(minP.x, s.position.x - pad)
-                minP.y = min(minP.y, s.position.z - pad)
-                maxP.x = max(maxP.x, s.position.x + pad)
-                maxP.y = max(maxP.y, s.position.z + pad)
-            }
-            builtSplines.append(
-                RoadSpline(
-                    id: nextID,
-                    name: name,
-                    kind: kind,
-                    samples: samples,
-                    isClosedLoop: closed,
-                    isOneWay: oneWay,
-                    laneCount: laneCount,
-                    speedLimitMS: speedLimitMS,
-                    isElevated: isElevated,
-                    isBridge: isBridge,
-                    hasGuardrails: hasGuardrails,
-                    hasRetainingWall: hasRetainingWall,
-                    boundsMin: minP,
-                    boundsMax: maxP
-                )
-            )
-            nextID += 1
-        }
+        Self.appendDowntownAndBridges(into: &builtSplines, nextID: &nextID)
+        Self.appendCoastalAndElevatedRoads(into: &builtSplines, nextID: &nextID)
+        Self.appendDistrictAndHillRoads(into: &builtSplines, nextID: &nextID)
 
-        // ------------------------------------------------------------------
-        // 1. DOWNTOWN MULTI-LANE ROUNDABOUT + CENTRAL MONUMENT PLAZA (0, 0)
-        // ------------------------------------------------------------------
+        let builtDocks = Self.buildHarborDocks()
+        let spatial = Self.buildSpatialIndices(splines: builtSplines, docks: builtDocks, cellSize: 200.0)
+
+        self.splines = builtSplines
+        self.docksAndPiers = builtDocks
+        self.spatialGrid = spatial.spatialGrid
+        self.chunkRoadMap = spatial.chunkRoadMap
+        self.chunkDockMap = spatial.chunkDockMap
+        self.minimapSplines = spatial.minimapSplines
+        self.minimapRiverCenterline = spatial.riverCenterline
+        self.minimapRiverHalfWidths = spatial.riverHalfWidths
+    }
+
+    private static func appendSpline(
+        into builtSplines: inout [RoadSpline],
+        nextID: inout Int,
+        name: String,
+        kind: RoadKind,
+        controlPoints: [SIMD3<Float>],
+        closed: Bool = false,
+        oneWay: Bool = false,
+        roadWidth: Float,
+        sidewalkWidth: Float,
+        curbHeight: Float = 0.14,
+        laneCount: Int = 2,
+        speedLimitMS: Float = 16.0,
+        isElevated: Bool = false,
+        isBridge: Bool = false,
+        hasGuardrails: Bool = false,
+        hasRetainingWall: Bool = false,
+        stepMeters: Float = 10.0,
+        useExplicitY: Bool = false
+    ) {
+        let samples = sampleCatmullRom(
+            controlPoints: controlPoints,
+            closed: closed,
+            roadHalfWidth: roadWidth * 0.5,
+            sidewalkWidth: sidewalkWidth,
+            curbHeight: curbHeight,
+            stepMeters: stepMeters,
+            useExplicitY: useExplicitY
+        )
+        guard samples.count >= 2 else { return }
+        var minP = SIMD2<Float>(Float.greatestFiniteMagnitude, Float.greatestFiniteMagnitude)
+        var maxP = SIMD2<Float>(-Float.greatestFiniteMagnitude, -Float.greatestFiniteMagnitude)
+        let pad = roadWidth * 0.5 + sidewalkWidth + 8.0
+        for s in samples {
+            minP.x = min(minP.x, s.position.x - pad)
+            minP.y = min(minP.y, s.position.z - pad)
+            maxP.x = max(maxP.x, s.position.x + pad)
+            maxP.y = max(maxP.y, s.position.z + pad)
+        }
+        builtSplines.append(
+            RoadSpline(
+                id: nextID,
+                name: name,
+                kind: kind,
+                samples: samples,
+                isClosedLoop: closed,
+                isOneWay: oneWay,
+                laneCount: laneCount,
+                speedLimitMS: speedLimitMS,
+                isElevated: isElevated,
+                isBridge: isBridge,
+                hasGuardrails: hasGuardrails,
+                hasRetainingWall: hasRetainingWall,
+                boundsMin: minP,
+                boundsMax: maxP
+            )
+        )
+        nextID += 1
+    }
+
+    private static func appendDowntownAndBridges(into builtSplines: inout [RoadSpline], nextID: inout Int) {
+        // 1. Downtown Multi-Lane Roundabout + Central Monument Plaza (0, 0)
         var roundaboutPts: [SIMD3<Float>] = []
         let rbSteps = 24
         for i in 0..<rbSteps {
             let angle = (Float(i) / Float(rbSteps)) * Float.pi * 2.0
-            let rx = cos(angle) * CityWorldData.roundaboutRadius
-            let rz = sin(angle) * CityWorldData.roundaboutRadius
-            roundaboutPts.append(SIMD3<Float>(rx, CityWorldData.baseTerrainHeight(x: rx, z: rz), rz))
+            let rx = cos(angle) * roundaboutRadius
+            let rz = sin(angle) * roundaboutRadius
+            roundaboutPts.append(SIMD3<Float>(rx, baseTerrainHeight(x: rx, z: rz), rz))
         }
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Anıt Meydanı Kavşağı",
             kind: .roundabout,
             controlPoints: roundaboutPts,
@@ -199,9 +218,7 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 7.0
         )
 
-        // ------------------------------------------------------------------
-        // 2. DIAGONAL DOWNTOWN GRAND AVENUE (SW <-> Roundabout <-> NE)
-        // ------------------------------------------------------------------
+        // 2. Diagonal Downtown Grand Avenue (SW <-> Roundabout <-> NE)
         let grandSouthWest: [SIMD3<Float>] = [
             SIMD3<Float>(-2850, 0, 2100),
             SIMD3<Float>(-2180, 0, 1620),
@@ -211,7 +228,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(-140, 0, 102),
             SIMD3<Float>(-44, 0, 32)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Büyük Liman Bulvarı Güneybatı",
             kind: .grandBoulevard,
             controlPoints: grandSouthWest,
@@ -232,7 +250,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(2860, 0, -2140),
             SIMD3<Float>(3600, 0, -2780)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Büyük Liman Bulvarı Kuzeydoğu",
             kind: .grandBoulevard,
             controlPoints: grandNorthEast,
@@ -243,9 +262,7 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 10.0
         )
 
-        // ------------------------------------------------------------------
-        // 3. CROSS-HARBOR ARTERY & LIMAN ASMA KÖPRÜSÜ (SUSPENSION BRIDGE)
-        // ------------------------------------------------------------------
+        // 3. Cross-Harbor Artery & Liman Asma Köprüsü (Suspension Bridge)
         let nwApproach: [SIMD3<Float>] = [
             SIMD3<Float>(-1220, 0, -1020),
             SIMD3<Float>(-820, 0, -680),
@@ -253,7 +270,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(-160, 0, -140),
             SIMD3<Float>(-38, 0, -36)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Kuzeybatı Merkez Caddesi",
             kind: .grandBoulevard,
             controlPoints: nwApproach,
@@ -264,7 +282,6 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 10.0
         )
 
-        // Downtown -> Bridge Approach
         let bridgeWestApproach: [SIMD3<Float>] = [
             SIMD3<Float>(38, 0, 36),
             SIMD3<Float>(240, 0, 235),
@@ -272,7 +289,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(820, 0, 815),
             SIMD3<Float>(960, 0, 955)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Köprü Batı Bağlantısı",
             kind: .grandBoulevard,
             controlPoints: bridgeWestApproach,
@@ -283,17 +301,17 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 10.0
         )
 
-        // Suspension Bridge crossing diagonal harbor channel around (1280, 1280)
         let suspensionBridgePts: [SIMD3<Float>] = [
-            SIMD3<Float>(955, CityWorldData.baseTerrainHeight(x: 955, z: 950), 950),
+            SIMD3<Float>(955, baseTerrainHeight(x: 955, z: 950), 950),
             SIMD3<Float>(1055, 5.2, 1055),
             SIMD3<Float>(1165, 10.8, 1165),
             SIMD3<Float>(1280, 13.5, 1280),
             SIMD3<Float>(1395, 10.8, 1395),
             SIMD3<Float>(1505, 5.2, 1505),
-            SIMD3<Float>(1605, CityWorldData.baseTerrainHeight(x: 1605, z: 1605), 1605)
+            SIMD3<Float>(1605, baseTerrainHeight(x: 1605, z: 1605), 1605)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Liman Asma Köprüsü",
             kind: .suspensionBridge,
             controlPoints: suspensionBridgePts,
@@ -309,7 +327,6 @@ final class CityWorldData: @unchecked Sendable {
             useExplicitY: true
         )
 
-        // East Peninsula Boulevard beyond Suspension Bridge
         let eastIndustrialBoulevard: [SIMD3<Float>] = [
             SIMD3<Float>(1600, 0, 1600),
             SIMD3<Float>(1960, 0, 1980),
@@ -318,7 +335,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(3450, 0, 2400),
             SIMD3<Float>(3750, 0, 1850)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Ağır Sanayi Ana Bulvarı",
             kind: .industrialFreight,
             controlPoints: eastIndustrialBoulevard,
@@ -329,17 +347,15 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 12.0
         )
 
-        // ------------------------------------------------------------------
-        // 4. KUZEY KEMER KÖPRÜSÜ (NORTH ARCH BRIDGE) + EAST SHIPYARD LOOP
-        // ------------------------------------------------------------------
-        // River at u = +1700 -> v_center ~ 1790 -> (x, z) = ((v+u)/sqrt2, (v-u)/sqrt2) = (2468, 63)
+        // 4. Kuzey Kemer Köprüsü (North Arch Bridge) + East Shipyard Loop
         let northBridgeApproachW: [SIMD3<Float>] = [
             SIMD3<Float>(980, 0, -720),
             SIMD3<Float>(1420, 0, -540),
             SIMD3<Float>(1860, 0, -300),
             SIMD3<Float>(2140, 0, -145)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Kuzey Tersane Bağlantısı",
             kind: .urbanAvenue,
             controlPoints: northBridgeApproachW,
@@ -351,15 +367,16 @@ final class CityWorldData: @unchecked Sendable {
         )
 
         let northArchBridgePts: [SIMD3<Float>] = [
-            SIMD3<Float>(2135, CityWorldData.baseTerrainHeight(x: 2135, z: -148), -148),
+            SIMD3<Float>(2135, baseTerrainHeight(x: 2135, z: -148), -148),
             SIMD3<Float>(2250, 4.8, -68),
             SIMD3<Float>(2380, 9.2, 22),
             SIMD3<Float>(2505, 10.5, 110),
             SIMD3<Float>(2635, 9.0, 200),
             SIMD3<Float>(2765, 4.6, 290),
-            SIMD3<Float>(2885, CityWorldData.baseTerrainHeight(x: 2885, z: 375), 375)
+            SIMD3<Float>(2885, baseTerrainHeight(x: 2885, z: 375), 375)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Kuzey Kemer Köprüsü",
             kind: .archBridge,
             controlPoints: northArchBridgePts,
@@ -386,7 +403,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(2620, 0, 540),
             SIMD3<Float>(2880, 0, 372)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Konteyner Terminali Çevre Yolu",
             kind: .industrialFreight,
             controlPoints: shipyardRingPts,
@@ -397,20 +415,21 @@ final class CityWorldData: @unchecked Sendable {
             speedLimitMS: 18.0,
             stepMeters: 12.0
         )
+    }
 
-        // ------------------------------------------------------------------
-        // 5. SAHİL ÇEVRE OTOYOLU (WINDING COASTAL BOULEVARD FOLLOWING SHORE)
-        // ------------------------------------------------------------------
+    private static func appendCoastalAndElevatedRoads(into builtSplines: inout [RoadSpline], nextID: inout Int) {
+        // 5. Sahil Çevre Otoyolu (Winding Coastal Boulevard Following Shore)
         var westCoastalPts: [SIMD3<Float>] = []
         let coastalUValues: [Float] = stride(from: -3200.0, through: 3200.0, by: 260.0).map { Float($0) }
         for u in coastalUValues {
-            let vCenter = CityWorldData.riverCenterV(u: u)
-            let halfW = CityWorldData.riverHalfWidth(u: u)
+            let vCenter = riverCenterV(u: u)
+            let halfW = riverHalfWidth(u: u)
             let vShore = vCenter - halfW - 38.0
-            let worldPos = CityWorldData.uvToXZ(u: u, v: vShore)
+            let worldPos = uvToXZ(u: u, v: vShore)
             westCoastalPts.append(SIMD3<Float>(worldPos.x, 0, worldPos.y))
         }
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Sahil Çevre Otoyolu",
             kind: .coastalBoulevard,
             controlPoints: westCoastalPts,
@@ -422,17 +441,17 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 11.0
         )
 
-        // East Shore Pier Road
         var eastCoastalPts: [SIMD3<Float>] = []
         for u in stride(from: -2400.0, through: 2400.0, by: 300.0) {
             let uf = Float(u)
-            let vCenter = CityWorldData.riverCenterV(u: uf)
-            let halfW = CityWorldData.riverHalfWidth(u: uf)
+            let vCenter = riverCenterV(u: uf)
+            let halfW = riverHalfWidth(u: uf)
             let vShore = vCenter + halfW + 42.0
-            let worldPos = CityWorldData.uvToXZ(u: uf, v: vShore)
+            let worldPos = uvToXZ(u: uf, v: vShore)
             eastCoastalPts.append(SIMD3<Float>(worldPos.x, 0, worldPos.y))
         }
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Tersane Rıhtım Caddesi",
             kind: .industrialFreight,
             controlPoints: eastCoastalPts,
@@ -443,10 +462,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 12.0
         )
 
-        // ------------------------------------------------------------------
-        // 6. ELEVATED HIGHWAY OVERPASS LOOP (Y = +7.5m) + 4 SLOPED RAMPS
-        // ------------------------------------------------------------------
-        let elevY = CityWorldData.elevatedHighwayY
+        // 6. Elevated Highway Overpass Loop (Y = +7.5m) + 4 Sloped Ramps
+        let elevY = elevatedHighwayY
         let elevatedLoopPts: [SIMD3<Float>] = [
             SIMD3<Float>(520, elevY, -540),
             SIMD3<Float>(820, elevY, -140),
@@ -459,7 +476,8 @@ final class CityWorldData: @unchecked Sendable {
             SIMD3<Float>(-190, elevY, -820),
             SIMD3<Float>(260, elevY, -740)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Yükseltilmiş Çevre Viyadüğü",
             kind: .elevatedHighway,
             controlPoints: elevatedLoopPts,
@@ -477,7 +495,6 @@ final class CityWorldData: @unchecked Sendable {
             useExplicitY: true
         )
 
-        // 4 Smooth Sloped On-Ramps / Off-Ramps connecting surface <-> Y = +7.5m
         func makeSmoothRamp(
             name: String,
             groundStart: SIMD2<Float>,
@@ -485,7 +502,7 @@ final class CityWorldData: @unchecked Sendable {
             mid2: SIMD2<Float>,
             elevatedEnd: SIMD2<Float>
         ) {
-            let y0 = CityWorldData.baseTerrainHeight(x: groundStart.x, z: groundStart.y)
+            let y0 = baseTerrainHeight(x: groundStart.x, z: groundStart.y)
             let y1 = lerpf(y0, elevY, 0.28)
             let y2 = lerpf(y0, elevY, 0.74)
             let pts: [SIMD3<Float>] = [
@@ -494,7 +511,8 @@ final class CityWorldData: @unchecked Sendable {
                 SIMD3<Float>(mid2.x, y2, mid2.y),
                 SIMD3<Float>(elevatedEnd.x, elevY, elevatedEnd.y)
             ]
-            addSpline(
+            appendSpline(
+                into: &builtSplines, nextID: &nextID,
                 name: name,
                 kind: .highwayRamp,
                 controlPoints: pts,
@@ -511,7 +529,6 @@ final class CityWorldData: @unchecked Sendable {
             )
         }
 
-        // East Ramp (near Downtown/Coastal connector)
         makeSmoothRamp(
             name: "Doğu Viyadük Rampası",
             groundStart: SIMD2<Float>(430, 140),
@@ -519,7 +536,6 @@ final class CityWorldData: @unchecked Sendable {
             mid2: SIMD2<Float>(690, 280),
             elevatedEnd: SIMD2<Float>(760, 390)
         )
-        // North Ramp (connecting Grand Ave NE)
         makeSmoothRamp(
             name: "Kuzey Viyadük Rampası",
             groundStart: SIMD2<Float>(210, -165),
@@ -527,7 +543,6 @@ final class CityWorldData: @unchecked Sendable {
             mid2: SIMD2<Float>(390, -450),
             elevatedEnd: SIMD2<Float>(520, -540)
         )
-        // West Ramp (connecting Old Brick Mafia Quarter)
         makeSmoothRamp(
             name: "Batı Viyadük Rampası",
             groundStart: SIMD2<Float>(-1280, -40),
@@ -535,7 +550,6 @@ final class CityWorldData: @unchecked Sendable {
             mid2: SIMD2<Float>(-1060, -60),
             elevatedEnd: SIMD2<Float>(-960, -60)
         )
-        // South Ramp (connecting Grand Ave SW)
         makeSmoothRamp(
             name: "Güney Viyadük Rampası",
             groundStart: SIMD2<Float>(-580, 440),
@@ -543,11 +557,12 @@ final class CityWorldData: @unchecked Sendable {
             mid2: SIMD2<Float>(-390, 720),
             elevatedEnd: SIMD2<Float>(-280, 820)
         )
+    }
 
-        // ------------------------------------------------------------------
-        // 7. ESKİ TUĞLA MAHALLESİ (ANGLED OLD BRICK MAFIA QUARTER & ALLEYS)
-        // ------------------------------------------------------------------
-        addSpline(
+    private static func appendDistrictAndHillRoads(into builtSplines: inout [RoadSpline], nextID: inout Int) {
+        // 7. Eski Tuğla Mahallesi (Angled Old Brick Mafia Quarter & Alleys)
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Eski Tuğla Caddesi",
             kind: .urbanAvenue,
             controlPoints: [
@@ -564,7 +579,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 9.0
         )
 
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Kızıl Avlu Sokağı",
             kind: .mafiaAlley,
             controlPoints: [
@@ -581,7 +597,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 8.5
         )
 
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Rıhtım Arka Sokağı",
             kind: .mafiaAlley,
             controlPoints: [
@@ -599,8 +616,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 9.5
         )
 
-        // Downtown Inner Organic Cross-Streets (Non-grid curved connectors)
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Finans Kulesi Kavşağı Yolu",
             kind: .urbanAvenue,
             controlPoints: [
@@ -619,7 +636,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 9.5
         )
 
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Gümrük Meydanı Caddesi",
             kind: .urbanAvenue,
             controlPoints: [
@@ -637,24 +655,23 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 9.5
         )
 
-        // ------------------------------------------------------------------
-        // 8. KUZEYBATI TEPE SEYİR YOLU (WINDING HILLSIDE SWITCHBACKS TO +32m)
-        // ------------------------------------------------------------------
+        // 8. Kuzeybatı Tepe Seyir Yolu (Winding Hillside Switchbacks to +32m)
         let switchbackPts: [SIMD3<Float>] = [
             SIMD3<Float>(-1220, 0, -1020),
             SIMD3<Float>(-1560, 0, -1120),
             SIMD3<Float>(-1860, 0, -1260),
-            SIMD3<Float>(-1620, 0, -1520),  // Hairpin 1
+            SIMD3<Float>(-1620, 0, -1520),
             SIMD3<Float>(-1340, 0, -1720),
-            SIMD3<Float>(-1680, 0, -1960),  // Hairpin 2
-            SIMD3<Float>(-2140, 0, -2080),  // Scenic City Overlook (+32m!)
+            SIMD3<Float>(-1680, 0, -1960),
+            SIMD3<Float>(-2140, 0, -2080),
             SIMD3<Float>(-2560, 0, -2340),
-            SIMD3<Float>(-2880, 0, -1960),  // Hairpin 3
+            SIMD3<Float>(-2880, 0, -1960),
             SIMD3<Float>(-3120, 0, -1480),
             SIMD3<Float>(-2780, 0, -960),
             SIMD3<Float>(-2250, 0, -420)
         ]
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Kuzeybatı Tepe Seyir Yolu",
             kind: .hillsideSwitchback,
             controlPoints: switchbackPts,
@@ -668,8 +685,8 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 9.0
         )
 
-        // Northern Ridge Scenic Connector
-        addSpline(
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Tepe Sırtı Bağlantı Yolu",
             kind: .hillsideSwitchback,
             controlPoints: [
@@ -690,10 +707,9 @@ final class CityWorldData: @unchecked Sendable {
             stepMeters: 11.0
         )
 
-        // ------------------------------------------------------------------
-        // 9. OUTER METROPOLIS RING (SERVES 10,000m x 10,000m EXTENT)
-        // ------------------------------------------------------------------
-        addSpline(
+        // 9. Outer Metropolis Ring (10,000m x 10,000m)
+        appendSpline(
+            into: &builtSplines, nextID: &nextID,
             name: "Büyük Çevre Otoyolu",
             kind: .coastalBoulevard,
             controlPoints: [
@@ -718,12 +734,9 @@ final class CityWorldData: @unchecked Sendable {
             hasGuardrails: true,
             stepMeters: 18.0
         )
+    }
 
-        self.splines = builtSplines
-
-        // ------------------------------------------------------------------
-        // 10. HARBOR DOCKS, PIERS, CONTAINER YARDS & GANTRY CRANES
-        // ------------------------------------------------------------------
+    private static func buildHarborDocks() -> [DockPierSpec] {
         var builtDocks: [DockPierSpec] = []
         let dockUList: [(u: Float, side: Float, crane: Bool, containers: Int)] = [
             (-1100, -1, true, 3),
@@ -736,15 +749,14 @@ final class CityWorldData: @unchecked Sendable {
             (1540, 1, false, 2)
         ]
         for entry in dockUList {
-            let vCenter = CityWorldData.riverCenterV(u: entry.u)
-            let halfW = CityWorldData.riverHalfWidth(u: entry.u)
+            let vCenter = riverCenterV(u: entry.u)
+            let halfW = riverHalfWidth(u: entry.u)
             let vEdge = vCenter + entry.side * (halfW - 6.0)
-            let edgeXZ = CityWorldData.uvToXZ(u: entry.u, v: vEdge)
-            // Direction pointing INTO the water channel
-            let towardWaterXZ = simd_normalize(CityWorldData.uvToXZ(u: entry.u, v: vCenter) - edgeXZ)
+            let edgeXZ = uvToXZ(u: entry.u, v: vEdge)
+            let towardWaterXZ = simd_normalize(uvToXZ(u: entry.u, v: vCenter) - edgeXZ)
             builtDocks.append(
                 DockPierSpec(
-                    center: SIMD3<Float>(edgeXZ.x, CityWorldData.quayElevationY, edgeXZ.y),
+                    center: SIMD3<Float>(edgeXZ.x, quayElevationY, edgeXZ.y),
                     forward: towardWaterXZ,
                     length: 56.0,
                     width: 24.0,
@@ -753,19 +765,29 @@ final class CityWorldData: @unchecked Sendable {
                 )
             )
         }
-        self.docksAndPiers = builtDocks
+        return builtDocks
+    }
 
-        // ------------------------------------------------------------------
-        // 11. BUILD SPATIAL INDICES & MINIMAP GEOMETRY
-        // ------------------------------------------------------------------
+    private struct BuiltSpatialIndices {
+        let spatialGrid: [ChunkCoord: [RoadSegmentRef]]
+        let chunkRoadMap: [ChunkCoord: [Int]]
+        let chunkDockMap: [ChunkCoord: [Int]]
+        let minimapSplines: [[SIMD2<Float>]]
+        let riverCenterline: [SIMD2<Float>]
+        let riverHalfWidths: [Float]
+    }
+
+    private static func buildSpatialIndices(
+        splines: [RoadSpline],
+        docks: [DockPierSpec],
+        cellSize: Float
+    ) -> BuiltSpatialIndices {
         var grid: [ChunkCoord: [RoadSegmentRef]] = [:]
         var cRoads: [ChunkCoord: Set<Int>] = [:]
         var miniLines: [[SIMD2<Float>]] = []
+        let cSize = chunkSize
 
-        let cellSize: Float = 200.0
-        let chunkSize = CityWorldData.chunkSize
-
-        for (sIdx, spline) in builtSplines.enumerated() {
+        for (sIdx, spline) in splines.enumerated() {
             var simplified: [SIMD2<Float>] = []
             let strideStep = max(1, spline.samples.count / 90)
             for i in stride(from: 0, to: spline.samples.count, by: strideStep) {
@@ -780,18 +802,16 @@ final class CityWorldData: @unchecked Sendable {
             }
             miniLines.append(simplified)
 
-            // Register spline with overlapping 400m chunks
-            let minCX = Int(floor(spline.boundsMin.x / chunkSize))
-            let maxCX = Int(floor(spline.boundsMax.x / chunkSize))
-            let minCZ = Int(floor(spline.boundsMin.y / chunkSize))
-            let maxCZ = Int(floor(spline.boundsMax.y / chunkSize))
+            let minCX = Int(floor(spline.boundsMin.x / cSize))
+            let maxCX = Int(floor(spline.boundsMax.x / cSize))
+            let minCZ = Int(floor(spline.boundsMin.y / cSize))
+            let maxCZ = Int(floor(spline.boundsMax.y / cSize))
             for cx in minCX...maxCX {
                 for cz in minCZ...maxCZ {
                     cRoads[ChunkCoord(x: cx, z: cz), default: []].insert(sIdx)
                 }
             }
 
-            // Register each segment in 200m spatial query grid
             let segCount = spline.samples.count - 1
             for i in 0..<segCount {
                 let a = spline.samples[i].position
@@ -812,9 +832,9 @@ final class CityWorldData: @unchecked Sendable {
         }
 
         var cDocks: [ChunkCoord: [Int]] = [:]
-        for (dIdx, dock) in builtDocks.enumerated() {
-            let cx = Int(floor(dock.center.x / chunkSize))
-            let cz = Int(floor(dock.center.z / chunkSize))
+        for (dIdx, dock) in docks.enumerated() {
+            let cx = Int(floor(dock.center.x / cSize))
+            let cz = Int(floor(dock.center.z / cSize))
             for dx in -1...1 {
                 for dz in -1...1 {
                     cDocks[ChunkCoord(x: cx + dx, z: cz + dz), default: []].append(dIdx)
@@ -826,17 +846,19 @@ final class CityWorldData: @unchecked Sendable {
         var riverWidths: [Float] = []
         for u in stride(from: -4800.0, through: 4800.0, by: 160.0) {
             let uf = Float(u)
-            let v = CityWorldData.riverCenterV(u: uf)
-            riverPts.append(CityWorldData.uvToXZ(u: uf, v: v))
-            riverWidths.append(CityWorldData.riverHalfWidth(u: uf))
+            let v = riverCenterV(u: uf)
+            riverPts.append(uvToXZ(u: uf, v: v))
+            riverWidths.append(riverHalfWidth(u: uf))
         }
 
-        self.spatialGrid = grid
-        self.chunkRoadMap = cRoads.mapValues { Array($0).sorted() }
-        self.chunkDockMap = cDocks
-        self.minimapSplines = miniLines
-        self.minimapRiverCenterline = riverPts
-        self.minimapRiverHalfWidths = riverWidths
+        return BuiltSpatialIndices(
+            spatialGrid: grid,
+            chunkRoadMap: cRoads.mapValues { Array($0).sorted() },
+            chunkDockMap: cDocks,
+            minimapSplines: miniLines,
+            riverCenterline: riverPts,
+            riverHalfWidths: riverWidths
+        )
     }
 
     // MARK: - River / Harbor Channel Analytical Geometry

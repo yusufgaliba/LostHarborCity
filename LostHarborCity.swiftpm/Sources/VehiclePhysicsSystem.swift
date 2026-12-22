@@ -918,7 +918,7 @@ final class VehiclePhysicsSystem {
             let vLat = simd_dot(vPoint, wheelRight)
 
             if wheel.isGrounded {
-                let spinRate = (command.handbrake && !wheel.corner.isFront) ? 0.0 : (vLong / max(0.2, wheel.radius))
+                let spinRate: Float = (command.handbrake && !wheel.corner.isFront) ? 0.0 : (vLong / max(0.2, wheel.radius))
                 wheel.spinAngle += spinRate * dt
 
                 let fz = wheel.normalLoad
@@ -966,9 +966,10 @@ final class VehiclePhysicsSystem {
 
                 if command.handbrake && !wheel.corner.isFront {
                     if abs(vLong) > 0.3 {
-                        longForceMag -= (vLong >= 0 ? 1.0 : -1.0) * 6400
+                        let hbSign: Float = vLong >= 0 ? 1.0 : -1.0
+                        longForceMag -= hbSign * 6400.0
                     } else {
-                        longForceMag -= vLong * 3500
+                        longForceMag -= vLong * 3500.0
                     }
                 }
 
