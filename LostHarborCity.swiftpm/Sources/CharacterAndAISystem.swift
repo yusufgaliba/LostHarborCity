@@ -273,7 +273,7 @@ final class PlayerCharacterController {
         cameraYaw: Float,
         sprintRequested: Bool,
         jumpPressed: Bool,
-        scene: Scene,
+        scene: RealityKit.Scene,
         dt rawDt: Float
     ) {
         guard !isInVehicle else { return }
@@ -709,7 +709,7 @@ final class TrafficAndAISystem {
     func update(
         playerPosition: SIMD3<Float>,
         playerVehicle: VehicleActor?,
-        scene: Scene,
+        scene: RealityKit.Scene,
         tuning: DrivingTuning,
         weather: WeatherMode,
         dt rawDt: Float

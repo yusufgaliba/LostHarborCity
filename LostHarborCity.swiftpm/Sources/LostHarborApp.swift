@@ -6,7 +6,7 @@ import simd
 
 @main
 struct LostHarborApp: App {
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup {
             GameWorldView()
                 .preferredColorScheme(.dark)

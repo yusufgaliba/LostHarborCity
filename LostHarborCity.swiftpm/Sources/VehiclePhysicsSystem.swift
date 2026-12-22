@@ -757,7 +757,7 @@ final class VehiclePhysicsSystem {
     func stepVehicle(
         _ vehicle: VehicleActor,
         command: VehicleDriveCommand,
-        scene: Scene,
+        scene: RealityKit.Scene,
         tuning: DrivingTuning,
         weather: WeatherMode,
         dt rawDt: Float
@@ -1038,8 +1038,8 @@ final class VehiclePhysicsSystem {
         }
         // Torque curve: punchy low-to-mid torque like a heavy V8 sedan, tapering gently near top speed
         let speedRatio = clampf(vehicle.forwardSpeedMS / maxSpd, 0, 1)
-        let torqueCurve = 1.18 - 0.55 * speedRatio * speedRatio
-        let healthFactor = vehicle.health < 0.25 ? 0.65 : 1.0
+        let torqueCurve: Float = 1.18 - 0.55 * speedRatio * speedRatio
+        let healthFactor: Float = vehicle.health < 0.25 ? 0.65 : 1.0
         return vehicle.vehicleClass.engineForce * tuning.enginePowerScale * command.throttle * torqueCurve * healthFactor
     }
 

@@ -855,13 +855,17 @@ final class CityWorldData: @unchecked Sendable {
 
     @inline(__always)
     static func riverCenterV(u: Float) -> Float {
-        1720.0 + 290.0 * sin(u * 0.00085) + 140.0 * cos(u * 0.0019 - 0.45)
+        let waveA: Float = 290.0 * sin(u * 0.00085)
+        let waveB: Float = 140.0 * cos(u * 0.0019 - 0.45)
+        return 1720.0 + waveA + waveB
     }
 
     @inline(__always)
     static func riverHalfWidth(u: Float) -> Float {
-        let harborBasin = exp(-pow((u - 300.0) / 1100.0, 2.0)) * 55.0
-        return 125.0 + harborBasin + 18.0 * sin(u * 0.0014)
+        let ratio: Float = (u - 300.0) / 1100.0
+        let harborBasin: Float = exp(-(ratio * ratio)) * 55.0
+        let ripple: Float = 18.0 * sin(u * 0.0014)
+        return 125.0 + harborBasin + ripple
     }
 
     /// Signed distance to river/harbor shoreline: negative inside water, positive on land.
@@ -883,31 +887,32 @@ final class CityWorldData: @unchecked Sendable {
         let riverD = riverSignedDistance(x: x, z: z)
 
         // Urban base elevation (slightly above harbor quay)
-        let gentleUrban = 0.65 * sin(x * 0.0011) * cos(z * 0.0011) + 0.35 * cos((x - z) * 0.0017)
+        let urbanA: Float = 0.65 * sin(x * 0.0011) * cos(z * 0.0011)
+        let urbanB: Float = 0.35 * cos((x - z) * 0.0017)
+        let gentleUrban: Float = urbanA + urbanB
         var height: Float = 1.25 + gentleUrban * 0.5
 
         // Keep Downtown Roundabout & core flat and grounded around Y = 1.2m
         let distFromCenter = hypot(x, z)
-        let downtownFlat = 1.0 - smoothstep(140.0, 680.0, distFromCenter)
+        let downtownFlat: Float = 1.0 - smoothstep(140.0, 680.0, distFromCenter)
         height = lerpf(height, 1.2, downtownFlat)
 
         // Northwest Hillside rising cleanly to +32.0m at Kuzeybatı Tepe Seyir Yolu
-        let hillDx = x - overlookCenter.x
-        let hillDz = z - overlookCenter.y
-        let hillDist = hypot(hillDx, hillDz)
-        let mainPeak = exp(-pow(hillDist / 1380.0, 2.0)) * 31.2
+        let hillDx: Float = x - overlookCenter.x
+        let hillDz: Float = z - overlookCenter.y
+        let hillDist: Float = hypot(hillDx, hillDz)
+        let hillRatio: Float = hillDist / 1380.0
+        let mainPeak: Float = exp(-(hillRatio * hillRatio)) * 31.2
 
         // Secondary NW coastal ridges
-        let nwMask = smoothstep(-500.0, -1700.0, x) * smoothstep(-450.0, -1650.0, z)
-        let ridgeUndulation = (
-            sin(x * 0.0016 + 0.8) * cos(z * 0.0014 - 0.3) * 6.5 +
-            sin((x + z) * 0.0009) * 4.5 +
-            9.5
-        ) * nwMask
+        let nwMask: Float = smoothstep(-500.0, -1700.0, x) * smoothstep(-450.0, -1650.0, z)
+        let ridgeA: Float = sin(x * 0.0016 + 0.8) * cos(z * 0.0014 - 0.3) * 6.5
+        let ridgeB: Float = sin((x + z) * 0.0009) * 4.5
+        let ridgeUndulation: Float = (ridgeA + ridgeB + 9.5) * nwMask
 
         // Smooth overlook plateau right around the viewing terrace
-        let overlookPlateau = 1.0 - smoothstep(55.0, 185.0, hillDist)
-        let rawHill = mainPeak + max(0, ridgeUndulation) * 0.42
+        let overlookPlateau: Float = 1.0 - smoothstep(55.0, 185.0, hillDist)
+        let rawHill: Float = mainPeak + max(0.0, ridgeUndulation) * 0.42
         height += lerpf(rawHill, 30.8, overlookPlateau)
 
         // Harbor channel & seawall carving
@@ -1118,12 +1123,17 @@ final class CityWorldData: @unchecked Sendable {
                 let t = Float(s) / Float(subSteps)
                 let t2 = t * t
                 let t3 = t2 * t
-                let pos = 0.5 * (
-                    (2.0 * p1) +
-                    (-p0 + p2) * t +
-                    (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-                    (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
-                )
+                let c0: SIMD3<Float> = p1 * 2.0
+                let c1: SIMD3<Float> = (p2 - p0) * t
+                let c2a: SIMD3<Float> = p0 * 2.0 - p1 * 5.0
+                let c2b: SIMD3<Float> = p2 * 4.0 - p3
+                let c2: SIMD3<Float> = (c2a + c2b) * t2
+                let c3a: SIMD3<Float> = p1 * 3.0 - p0
+                let c3b: SIMD3<Float> = p3 - p2 * 3.0
+                let c3: SIMD3<Float> = (c3a + c3b) * t3
+                let sum01: SIMD3<Float> = c0 + c1
+                let sum23: SIMD3<Float> = c2 + c3
+                let pos: SIMD3<Float> = (sum01 + sum23) * 0.5
                 let y = useExplicitY ? pos.y : baseTerrainHeight(x: pos.x, z: pos.z)
                 rawPts.append(SIMD3<Float>(pos.x, y, pos.z))
             }
@@ -1141,7 +1151,10 @@ final class CityWorldData: @unchecked Sendable {
             for _ in 0..<3 {
                 var nextY = smoothedY
                 for i in 1..<(rawPts.count - 1) {
-                    nextY[i] = smoothedY[i - 1] * 0.25 + smoothedY[i] * 0.5 + smoothedY[i + 1] * 0.25
+                    let prevTerm: Float = smoothedY[i - 1] * 0.25
+                    let currTerm: Float = smoothedY[i] * 0.5
+                    let nextTerm: Float = smoothedY[i + 1] * 0.25
+                    nextY[i] = prevTerm + currTerm + nextTerm
                 }
                 smoothedY = nextY
             }

@@ -468,7 +468,7 @@ final class LostHarborWorldController: ObservableObject {
 
     // MARK: Chase / Hood / On-Foot Camera with Wall Occlusion Raycast
 
-    private func updateCamera(scene: Scene, dt: Float) {
+    private func updateCamera(scene: RealityKit.Scene, dt: Float) {
         // Consume any pending collision camera shake
         if vehiclePhysics.pendingCameraShake > 0 {
             cameraShakeEnergy = max(cameraShakeEnergy, vehiclePhysics.pendingCameraShake)
@@ -532,7 +532,7 @@ final class LostHarborWorldController: ObservableObject {
         }
     }
 
-    private func resolveCameraOcclusion(from pivot: SIMD3<Float>, to desired: SIMD3<Float>, scene: Scene) -> SIMD3<Float> {
+    private func resolveCameraOcclusion(from pivot: SIMD3<Float>, to desired: SIMD3<Float>, scene: RealityKit.Scene) -> SIMD3<Float> {
         let delta = desired - pivot
         let length = simd_length(delta)
         guard length > 0.25 else { return desired }
