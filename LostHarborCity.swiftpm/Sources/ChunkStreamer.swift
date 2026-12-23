@@ -286,7 +286,7 @@ private enum ChunkGeometryGenerator {
         buckets: inout [ChunkMaterialBucket: MeshBufferData],
         groundCol: inout MeshBufferData
     ) {
-        let cells = 24
+        let cells = 20
         let step = size / Float(cells)
         let strideCount = cells + 1
 
@@ -370,7 +370,7 @@ private enum ChunkGeometryGenerator {
         }
     }
 
-    // MARK: Extruded Spline Roads, 14cm Curbs, Lane Lines, Bridges & Elevated Viaduct
+    // MARK: Extruded Spline Roads, Beveled Curbs, Lane Lines, Bridges & Elevated Viaduct
 
     private static func buildRoadsAndStructures(
         coord: ChunkCoord,
@@ -417,10 +417,10 @@ private enum ChunkGeometryGenerator {
                 let hw1 = s1.roadHalfWidth
                 let sw0 = s0.sidewalkWidth
                 let sw1 = s1.sidewalkWidth
-                let curb = s0.curbHeight // 0.14m physical raised curb!
+                let curb = min(s0.curbHeight, 0.12) // Smooth drive-over raised curb!
 
-                let p0 = s0.position + SIMD3<Float>(0, 0.09, 0)
-                let p1 = s1.position + SIMD3<Float>(0, 0.09, 0)
+                let p0 = s0.position + SIMD3<Float>(0, 0.12, 0)
+                let p1 = s1.position + SIMD3<Float>(0, 0.12, 0)
                 let r0 = s0.right
                 let r1 = s1.right
 
@@ -445,31 +445,36 @@ private enum ChunkGeometryGenerator {
                 )
                 groundCol.addQuad(aL0, aL1, aR1, aR0, normal: segNormal)
 
-                // Raised 14cm Curbs + Sidewalk Decks (Left & Right)
+                // Raised Beveled Curbs + Sidewalk Decks (skipped cleanly across intersections so curbs never snag cross-traffic!)
+                let bevelOut: Float = 0.36
                 for sideSign: Float in [-1.0, 1.0] {
+                    let midCurbPt = mid + r0 * (sideSign * (hw0 + sw0 * 0.35))
+                    if !spline.isElevated && !spline.isBridge &&
+                       city.isPointInsideOtherRoadway(x: midCurbPt.x, z: midCurbPt.z, excludingSpline: splineIdx) {
+                        continue
+                    }
+
                     let inner0 = p0 + r0 * (sideSign * hw0)
                     let inner1 = p1 + r1 * (sideSign * hw1)
-                    let curbTop0 = inner0 + SIMD3<Float>(0, curb, 0)
-                    let curbTop1 = inner1 + SIMD3<Float>(0, curb, 0)
+                    let curbTop0 = p0 + r0 * (sideSign * (hw0 + bevelOut)) + SIMD3<Float>(0, curb, 0)
+                    let curbTop1 = p1 + r1 * (sideSign * (hw1 + bevelOut)) + SIMD3<Float>(0, curb, 0)
                     let outerTop0 = p0 + r0 * (sideSign * (hw0 + sw0)) + SIMD3<Float>(0, curb, 0)
                     let outerTop1 = p1 + r1 * (sideSign * (hw1 + sw1)) + SIMD3<Float>(0, curb, 0)
-                    let skirtDepth: Float = spline.isElevated ? 1.3 : 0.78
+                    let skirtDepth: Float = spline.isElevated ? 1.3 : 0.92
                     let outerBot0 = outerTop0 - SIMD3<Float>(0, skirtDepth, 0)
                     let outerBot1 = outerTop1 - SIMD3<Float>(0, skirtDepth, 0)
 
-                    let curbFaceNormal = -r0 * sideSign
+                    // Smooth ~18-degree beveled curb ramp normal (wheels climb effortlessly with realistic bump, zero flips!)
+                    let rampNormal = simd_normalize(segNormal * 0.94 - r0 * (sideSign * 0.34))
                     if sideSign > 0 {
-                        // Vertical 14cm curb face facing road
-                        sidewalkBuf.addQuad(inner0, inner1, curbTop1, curbTop0, normal: curbFaceNormal, uv0: [0, v0], uv1: [0, v1], uv2: [0.2, v1], uv3: [0.2, v0])
-                        groundCol.addQuad(inner0, inner1, curbTop1, curbTop0, normal: curbFaceNormal)
-                        // Top sidewalk surface
+                        sidewalkBuf.addQuad(inner0, inner1, curbTop1, curbTop0, normal: rampNormal, uv0: [0, v0], uv1: [0, v1], uv2: [0.22, v1], uv3: [0.22, v0])
+                        groundCol.addQuad(inner0, inner1, curbTop1, curbTop0, normal: rampNormal)
                         sidewalkBuf.addQuad(curbTop0, curbTop1, outerTop1, outerTop0, normal: segNormal, uv0: [0, v0 * 2], uv1: [0, v1 * 2], uv2: [sw0 / 3, v1 * 2], uv3: [sw0 / 3, v0 * 2])
                         groundCol.addQuad(curbTop0, curbTop1, outerTop1, outerTop0, normal: segNormal)
-                        // Outer sidewalk apron skirt
                         concreteBuf.addQuad(outerTop0, outerTop1, outerBot1, outerBot0, normal: r0 * sideSign)
                     } else {
-                        sidewalkBuf.addQuad(curbTop0, curbTop1, inner1, inner0, normal: curbFaceNormal, uv0: [0, v0], uv1: [0, v1], uv2: [0.2, v1], uv3: [0.2, v0])
-                        groundCol.addQuad(curbTop0, curbTop1, inner1, inner0, normal: curbFaceNormal)
+                        sidewalkBuf.addQuad(curbTop0, curbTop1, inner1, inner0, normal: rampNormal, uv0: [0, v0], uv1: [0, v1], uv2: [0.22, v1], uv3: [0.22, v0])
+                        groundCol.addQuad(curbTop0, curbTop1, inner1, inner0, normal: rampNormal)
                         sidewalkBuf.addQuad(outerTop0, outerTop1, curbTop1, curbTop0, normal: segNormal, uv0: [0, v0 * 2], uv1: [0, v1 * 2], uv2: [sw0 / 3, v1 * 2], uv3: [sw0 / 3, v0 * 2])
                         groundCol.addQuad(outerTop0, outerTop1, curbTop1, curbTop0, normal: segNormal)
                         concreteBuf.addQuad(outerBot0, outerBot1, outerTop1, outerTop0, normal: r0 * sideSign)
@@ -842,24 +847,32 @@ private enum ChunkGeometryGenerator {
             var bronzeBuf = MeshBufferData()
             var foliageBuf = MeshBufferData()
 
-            // Octagonal stone plaza island inside the roundabout
+            // Octagonal stone plaza island inside the roundabout with smooth drive-over perimeter apron
             let radius: Float = 38.5
+            let apronOuterR: Float = 40.6
             let sides = 16
-            let centerTop = SIMD3<Float>(rb.x, baseY + 0.22, rb.y)
+            let plazaY = baseY + 0.24
+            let roadEdgeY = baseY + 0.12
+            let centerTop = SIMD3<Float>(rb.x, plazaY, rb.y)
             for s in 0..<sides {
                 let a0 = (Float(s) / Float(sides)) * Float.pi * 2.0
                 let a1 = (Float(s + 1) / Float(sides)) * Float.pi * 2.0
-                let p0 = SIMD3<Float>(rb.x + cos(a0) * radius, baseY + 0.22, rb.y + sin(a0) * radius)
-                let p1 = SIMD3<Float>(rb.x + cos(a1) * radius, baseY + 0.22, rb.y + sin(a1) * radius)
+                let p0 = SIMD3<Float>(rb.x + cos(a0) * radius, plazaY, rb.y + sin(a0) * radius)
+                let p1 = SIMD3<Float>(rb.x + cos(a1) * radius, plazaY, rb.y + sin(a1) * radius)
+                let o0 = SIMD3<Float>(rb.x + cos(a0) * apronOuterR, roadEdgeY, rb.y + sin(a0) * apronOuterR)
+                let o1 = SIMD3<Float>(rb.x + cos(a1) * apronOuterR, roadEdgeY, rb.y + sin(a1) * apronOuterR)
                 let baseIdx = UInt32(plazaBuf.positions.count)
                 plazaBuf.positions.append(contentsOf: [centerTop, p1, p0])
                 plazaBuf.normals.append(contentsOf: [[0, 1, 0], [0, 1, 0], [0, 1, 0]])
                 plazaBuf.uvs.append(contentsOf: [[0.5, 0.5], [cos(a1) * 4, sin(a1) * 4], [cos(a0) * 4, sin(a0) * 4]])
                 plazaBuf.indices.append(contentsOf: [baseIdx, baseIdx + 1, baseIdx + 2])
-                groundCol.addTriangle(
-                    centerTop, p1, p0,
-                    normal: SIMD3<Float>(0, 1, 0)
-                )
+                groundCol.addTriangle(centerTop, p1, p0, normal: SIMD3<Float>(0, 1, 0))
+
+                // Smooth gentle apron ramp from roadway up onto monument plaza (zero dead-stop ledge!)
+                let midAng = (a0 + a1) * 0.5
+                let rampN = simd_normalize(SIMD3<Float>(cos(midAng) * 0.12, 0.99, sin(midAng) * 0.12))
+                plazaBuf.addQuad(o0, p0, p1, o1, normal: rampN, uv0: [0, 0], uv1: [0.3, 0], uv2: [0.3, 1], uv3: [0, 1])
+                groundCol.addQuad(o0, p0, p1, o1, normal: rampN)
             }
 
             // Stepped granite pedestal + tall bronze Lost Harbor Sailor/Obelisk Monument
@@ -1244,14 +1257,14 @@ final class ChunkStreamer {
 
         guard !Task.isCancelled else { return }
 
-        let loaded = mountVisualChunk(centerData)
+        let loaded = await mountVisualChunk(centerData)
         loadedChunks[center] = loaded
         await attachCollidersAsync(to: loaded)
 
         guard !Task.isCancelled else { return }
         removeStarterPad()
 
-        // Queue remaining 5x5 surrounding chunks nearest-first with bounded concurrency
+        // Queue remaining 3x3 surrounding chunks nearest-first with bounded concurrency
         streamAround(worldPosition: worldPosition, forceCheck: true)
     }
 
@@ -1358,7 +1371,7 @@ final class ChunkStreamer {
             }
         }
 
-        // Rebuild pending queue sorted nearest-first (3x3 inner ring first, then 5x5 skyline)
+        // Rebuild pending queue sorted nearest-first
         let missing = desiredVisual
             .filter { loadedChunks[$0] == nil && inFlightBuilds[$0] == nil }
             .sorted { a, b in
@@ -1385,7 +1398,11 @@ final class ChunkStreamer {
                 }.value
 
                 guard let self, !Task.isCancelled else { return }
-                let loaded = self.mountVisualChunk(built)
+                let loaded = await self.mountVisualChunk(built)
+                guard !Task.isCancelled else {
+                    loaded.entity.removeFromParent()
+                    return
+                }
                 self.loadedChunks[coord] = loaded
 
                 if needsPhysics {
@@ -1398,7 +1415,7 @@ final class ChunkStreamer {
         }
     }
 
-    private func mountVisualChunk(_ built: BuiltChunkGeometry) -> LoadedChunk {
+    private func mountVisualChunk(_ built: BuiltChunkGeometry) async -> LoadedChunk {
         let chunkEntity = Entity()
         chunkEntity.name = "Chunk_\(built.coord.x)_\(built.coord.z)"
 
@@ -1410,13 +1427,19 @@ final class ChunkStreamer {
             customSlots: built.customBuildingSlots
         )
 
-        // One merged ModelEntity per active material bucket -> minimal Metal draw calls
+        // Spread MeshResource GPU uploads (2 buckets per frame) to eliminate chunk-border frame stutters!
+        var uploaded = 0
         for (bucket, meshData) in built.buckets where !meshData.isEmpty {
+            if Task.isCancelled { return loaded }
             let desc = meshData.toMeshDescriptor(name: "Chunk_\(built.coord.x)_\(built.coord.z)_\(bucket.rawValue)")
             if let mesh = try? MeshResource.generate(from: [desc]) {
                 let model = ModelEntity(mesh: mesh, materials: [materials.material(for: bucket)])
                 chunkEntity.addChild(model)
                 loaded.bucketEntities[bucket] = model
+            }
+            uploaded += 1
+            if uploaded % 2 == 0 {
+                await Task.yield()
             }
         }
 

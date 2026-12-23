@@ -13,8 +13,8 @@ let package = Package(
             name: "Lost Harbor City",
             targets: ["AppModule"],
             bundleIdentifier: "com.lostharbor.city",
-            displayVersion: "1.2",
-            bundleVersion: "3",
+            displayVersion: "1.3",
+            bundleVersion: "4",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [

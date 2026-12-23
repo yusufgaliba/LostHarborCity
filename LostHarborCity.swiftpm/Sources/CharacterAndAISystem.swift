@@ -544,9 +544,9 @@ final class TrafficAndAISystem {
     private var nextPedID: Int = 1
     private var rng = SeededGenerator(seed: 202612)
 
-    private let targetTrafficCount = 14 // Balanced active traffic including 4 police cruisers for locked 60 FPS
-    private let targetPedCount = 18     // Active sidewalk pedestrians with skeletal animations
-    private let desiredPoliceCount = 4
+    private let targetTrafficCount = 10 // Lively local traffic (incl. 3 police cruisers) tuned for locked 60 FPS
+    private let targetPedCount = 12     // Animated skeletal pedestrians kept close to player for 60 FPS
+    private let desiredPoliceCount = 3
     private var dynamicWakeTimers: [Int: Float] = [:]
 
     /// Asset lookup callbacks injected from AssetImporterManager / GitHub Sync
@@ -573,18 +573,25 @@ final class TrafficAndAISystem {
 
     // MARK: Initial Population Around Spawn Point
 
-    /// Spawns the hero starter Classic Heavy Mafia Sedan right beside the player immediately on Frame 1.
+    /// Spawns the hero starter Classic Heavy Mafia Sedan parked curb-side right beside the player on Downtown Grand Ave.
     func spawnStarterHeroCar(near playerPos: SIMD3<Float>, weather: WeatherMode) {
         guard vehicles.isEmpty else { return }
-        let starterPos = SIMD3<Float>(
-            playerPos.x + 5.5,
-            city.fallbackDrivableHeight(at: SIMD3<Float>(playerPos.x + 5.5, playerPos.y, playerPos.z + 2.0)) + 0.34,
-            playerPos.z + 2.0
+        var starterPos = SIMD3<Float>(
+            playerPos.x + 5.2,
+            city.fallbackDrivableHeight(at: SIMD3<Float>(playerPos.x + 5.2, playerPos.y, playerPos.z + 1.5)) + 0.24,
+            playerPos.z + 1.5
         )
+        var starterYaw: Float = -0.78
+        if let near = city.nearestRoad(x: playerPos.x, z: playerPos.z, includeElevated: false) {
+            let sample = city.splines[near.splineIndex].samples[near.sampleIndex]
+            let lanePt = sample.position + sample.right * (sample.roadHalfWidth * 0.56) + sample.tangent * 3.5
+            starterPos = SIMD3<Float>(lanePt.x, sample.position.y + 0.24, lanePt.z)
+            starterYaw = atan2(sample.tangent.x, sample.tangent.z)
+        }
         let starterCar = spawnVehicle(
             vehicleClass: .mafiaSedan,
             position: starterPos,
-            yaw: -0.65,
+            yaw: starterYaw,
             isParked: true,
             hasAIDriver: false,
             weather: weather
@@ -592,9 +599,9 @@ final class TrafficAndAISystem {
         starterCar.isParked = true
     }
 
-    /// Populates 16 active AI traffic & police vehicles and 28 sidewalk pedestrians progressively after Frame 1 renders.
+    /// Populates active AI traffic & police vehicles and sidewalk pedestrians progressively after Frame 1 renders.
     func populateTrafficAndPedestrians(around playerPos: SIMD3<Float>, weather: WeatherMode) {
-        // 1. Spawn 16 active AI traffic vehicles (including 4 patrolling Police Cruisers)
+        // 1. Spawn active AI traffic vehicles (including patrolling Police Cruisers)
         for idx in 0..<targetTrafficCount {
             let vClass: VehicleClass
             if idx < desiredPoliceCount {
@@ -603,7 +610,7 @@ final class TrafficAndAISystem {
                 let pool = VehicleClass.civilianTrafficPool
                 vClass = pool[rng.nextInt(in: 0...(pool.count - 1))]
             }
-            if let spawn = pickTrafficSpawn(near: playerPos, minDist: 42, maxDist: 280) {
+            if let spawn = pickTrafficSpawn(near: playerPos, minDist: 36, maxDist: 205) {
                 let car = spawnVehicle(
                     vehicleClass: vClass,
                     position: spawn.pos,
@@ -620,9 +627,9 @@ final class TrafficAndAISystem {
             }
         }
 
-        // 2. Spawn 28 active pedestrians walking sidewalks near the player
+        // 2. Spawn active pedestrians walking sidewalks near the player
         for _ in 0..<targetPedCount {
-            spawnPedestrianNear(playerPos, minDist: 16, maxDist: 155)
+            spawnPedestrianNear(playerPos, minDist: 14, maxDist: 115)
         }
     }
 
@@ -841,9 +848,9 @@ final class TrafficAndAISystem {
             let vPos = v.chassis.position(relativeTo: nil)
             let distToPlayer = simd_distance(vPos, playerPosition)
 
-            // Recycle far-away AI traffic cleanly ahead of the player
-            if distToPlayer > 390.0 && !v.isParked {
-                if let spawn = pickTrafficSpawn(near: playerPosition, minDist: 130, maxDist: 295) {
+            // Recycle far-away AI traffic cleanly ahead of the player so local streets stay busy at 60 FPS
+            if distToPlayer > 255.0 && !v.isParked {
+                if let spawn = pickTrafficSpawn(near: playerPosition, minDist: 95, maxDist: 205) {
                     teleportVehicle(v, to: spawn.pos, yaw: spawn.yaw)
                     v.aiSplineIndex = spawn.splineIndex
                     v.aiSampleIndex = spawn.sampleIndex
@@ -1258,8 +1265,8 @@ final class TrafficAndAISystem {
             let pPos = ped.root.position
             let distToPlayer = simd_distance(pPos, playerPosition)
 
-            if distToPlayer > 195.0 {
-                if let spot = pickSidewalkSpawn(near: playerPosition, minDist: 55, maxDist: 165) {
+            if distToPlayer > 145.0 {
+                if let spot = pickSidewalkSpawn(near: playerPosition, minDist: 42, maxDist: 118) {
                     ped.splineIndex = spot.splineIndex
                     ped.sampleIndex = spot.sampleIndex
                     ped.direction = spot.dir
@@ -1271,6 +1278,12 @@ final class TrafficAndAISystem {
                 }
                 continue
             }
+
+            let visibleNow = distToPlayer < 115.0
+            if ped.root.isEnabled != visibleNow {
+                ped.root.isEnabled = visibleNow
+            }
+            if !visibleNow { continue }
 
             // Check vehicle impact against upright pedestrians
             if ped.state != .tumbled {

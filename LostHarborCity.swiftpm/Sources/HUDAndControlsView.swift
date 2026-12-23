@@ -873,8 +873,18 @@ struct CityMinimapView: View {
     }
 
     private func drawRoads(in context: inout GraphicsContext, center: CGPoint, scale: Float, cosH: Float, sinH: Float) {
+        let cullPad: Float = viewRangeMeters * 1.45
+        let minVisX = playerPos.x - cullPad
+        let maxVisX = playerPos.x + cullPad
+        let minVisZ = playerPos.y - cullPad
+        let maxVisZ = playerPos.y + cullPad
+
         for (idx, line) in city.minimapSplines.enumerated() where line.count >= 2 {
             let spline = city.splines[idx]
+            if spline.boundsMax.x < minVisX || spline.boundsMin.x > maxVisX ||
+               spline.boundsMax.y < minVisZ || spline.boundsMin.y > maxVisZ {
+                continue
+            }
             var path = Path()
             path.move(to: project(line[0], center: center, scale: scale, cosH: cosH, sinH: sinH))
             for pt in line.dropFirst() {

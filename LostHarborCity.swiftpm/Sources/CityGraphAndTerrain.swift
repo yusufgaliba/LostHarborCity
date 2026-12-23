@@ -1014,17 +1014,44 @@ final class CityWorldData: @unchecked Sendable {
         return bestResult
     }
 
-    /// Terrain height depressed cleanly beneath surface roads & sidewalks so coarse terrain triangles NEVER swallow asphalt!
+    /// Returns true if (x, z) falls inside the asphalt roadway of a DIFFERENT surface spline (prevents curbs/sidewalks cutting across intersections & roundabout entries!).
+    func isPointInsideOtherRoadway(x: Float, z: Float, excludingSpline: Int) -> Bool {
+        let gx = Int(floor(x / spatialCellSize))
+        let gz = Int(floor(z / spatialCellSize))
+        guard let refs = spatialGrid[ChunkCoord(x: gx, z: gz)], !refs.isEmpty else {
+            return false
+        }
+        let p = SIMD2<Float>(x, z)
+        for ref in refs where ref.splineIndex != excludingSpline {
+            let spline = splines[ref.splineIndex]
+            if spline.isElevated || spline.isBridge { continue }
+            let sA = spline.samples[ref.sampleIndex]
+            let sB = spline.samples[ref.sampleIndex + 1]
+            let a = SIMD2<Float>(sA.position.x, sA.position.z)
+            let b = SIMD2<Float>(sB.position.x, sB.position.z)
+            let ab = b - a
+            let lenSq = max(0.0001, simd_length_squared(ab))
+            let t = clampf(simd_dot(p - a, ab) / lenSq, 0, 1)
+            let closest2D = a + ab * t
+            let d = simd_distance(p, closest2D)
+            if d < sA.roadHalfWidth + 0.65 {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Terrain height depressed cleanly well beyond surface road corridors (11.5m margin) so coarse terrain triangles NEVER bridge above asphalt!
     func gradedTerrainHeight(x: Float, z: Float) -> Float {
         let baseH = CityWorldData.baseTerrainHeight(x: x, z: z)
         guard let road = nearestRoad(x: x, z: z, includeElevated: false) else {
             return baseH
         }
-        if road.distanceToEdge <= 2.5 {
-            return road.nearestPoint.y - 0.36
-        } else if road.distanceToEdge < 22.0 {
-            let blend = smoothstep(2.5, 22.0, road.distanceToEdge)
-            return lerpf(road.nearestPoint.y - 0.32, baseH, blend)
+        if road.distanceToEdge <= 11.5 {
+            return road.nearestPoint.y - 0.52
+        } else if road.distanceToEdge < 28.0 {
+            let blend = smoothstep(11.5, 28.0, road.distanceToEdge)
+            return lerpf(road.nearestPoint.y - 0.46, baseH, blend)
         }
         return baseH
     }
@@ -1035,13 +1062,13 @@ final class CityWorldData: @unchecked Sendable {
         var bestY = terrainY
         if let surf = nearestRoad(x: pos.x, z: pos.z, includeElevated: false),
            surf.distanceToEdge <= 1.5 {
-            bestY = max(bestY, surf.nearestPoint.y + 0.09)
+            bestY = max(bestY, surf.nearestPoint.y + 0.12)
         }
         if let anyRoad = nearestRoad(x: pos.x, z: pos.z, includeElevated: true),
            anyRoad.isElevatedOrBridge,
            anyRoad.distanceToEdge <= 0.5,
            abs(pos.y - anyRoad.nearestPoint.y) < 4.5 {
-            bestY = anyRoad.nearestPoint.y + 0.09
+            bestY = anyRoad.nearestPoint.y + 0.12
         }
         return max(bestY, CityWorldData.waterLevelY - 0.5)
     }

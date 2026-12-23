@@ -382,9 +382,9 @@ final class AssetImporterManager {
             return NormalizedAsset(slotKey: slotKey, rootEntity: normalizedRoot, source: source, detectedWheelCount: wheelsFound)
 
         case .character:
-            // Normalize human height to ~1.78m with soles resting on Y = 0
+            // Normalize human height to ~1.76m with soles resting on Y = 0
             let heightNow = max(0.01, ext.y)
-            let scaleFactor: Float = 1.78 / heightNow
+            let scaleFactor: Float = 1.76 / heightNow
             alignNode.scale = SIMD3<Float>(repeating: scaleFactor)
 
             let scaledBounds = alignNode.visualBounds(relativeTo: normalizedRoot)

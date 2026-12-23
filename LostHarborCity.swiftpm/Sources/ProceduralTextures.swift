@@ -786,28 +786,34 @@ private enum ProceduralImageFactory {
 
     private static func makeTerrainMap(size: Int) -> CGImage? {
         guard let ctx = makeContext(width: size, height: size) else { return nil }
-        // Grounded gritty Liberty City urban courtyard / weathered asphalt-concrete lot base
-        ctx.setFillColor(red: 0.24, green: 0.25, blue: 0.24, alpha: 1.0)
+        // Seamless weathered Liberty City urban ground (no visible square checkerboard tiling)
+        ctx.setFillColor(red: 0.22, green: 0.23, blue: 0.22, alpha: 1.0)
         ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
         var rng = SeededGenerator(seed: 7007)
-        // Subtle paved concrete block subdivisions
-        let grid = 8
-        let step = CGFloat(size) / CGFloat(grid)
-        for gy in 0..<grid {
-            for gx in 0..<grid {
-                let shade = CGFloat(rng.nextFloat(in: 0.21...0.29))
-                ctx.setFillColor(red: shade, green: shade + 0.006, blue: shade - 0.005, alpha: 0.85)
-                ctx.fill(CGRect(x: CGFloat(gx) * step + 1, y: CGFloat(gy) * step + 1, width: step - 2, height: step - 2))
-            }
-        }
-        // Subtle weathered moss / urban grit speckles
-        for _ in 0..<1800 {
+        // Soft organic tonal patches (wrapping smoothly without sharp geometric grid seams)
+        for _ in 0..<260 {
             let x = CGFloat(rng.nextFloat()) * CGFloat(size)
             let y = CGFloat(rng.nextFloat()) * CGFloat(size)
-            let d = CGFloat(rng.nextFloat(in: 1.5...5.5))
-            let v = CGFloat(rng.nextFloat(in: 0.16...0.31))
-            ctx.setFillColor(red: v * 0.94, green: v, blue: v * 0.88, alpha: 0.45)
+            let r = CGFloat(rng.nextFloat(in: 18...64))
+            let v = CGFloat(rng.nextFloat(in: 0.17...0.27))
+            ctx.setFillColor(red: v * 0.96, green: v, blue: v * 0.92, alpha: 0.16)
+            for ox in [-CGFloat(size), 0, CGFloat(size)] {
+                for oy in [-CGFloat(size), 0, CGFloat(size)] {
+                    let rect = CGRect(x: x + ox - r, y: y + oy - r, width: r * 2, height: r * 2)
+                    if rect.intersects(CGRect(x: 0, y: 0, width: size, height: size)) {
+                        ctx.fillEllipse(in: rect)
+                    }
+                }
+            }
+        }
+        // Fine aggregate urban grit & subtle weathered texture
+        for _ in 0..<2200 {
+            let x = CGFloat(rng.nextFloat()) * CGFloat(size)
+            let y = CGFloat(rng.nextFloat()) * CGFloat(size)
+            let d = CGFloat(rng.nextFloat(in: 1.2...4.2))
+            let v = CGFloat(rng.nextFloat(in: 0.14...0.30))
+            ctx.setFillColor(red: v * 0.95, green: v, blue: v * 0.91, alpha: 0.35)
             ctx.fill(CGRect(x: x, y: y, width: d, height: d))
         }
         return ctx.makeImage()
@@ -952,7 +958,7 @@ final class AtmosphereController {
                 color: UIColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1.0),
                 intensity: 24000
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 95, depthBias: 1.6))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 62, depthBias: 1.4))
             sunLightEntity.orientation = simd_quatf(angle: -0.82, axis: [1, 0, 0]) * simd_quatf(angle: 0.55, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(
@@ -970,7 +976,7 @@ final class AtmosphereController {
                 color: UIColor(red: 1.0, green: 0.62, blue: 0.34, alpha: 1.0),
                 intensity: 18500
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 95, depthBias: 1.8))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 62, depthBias: 1.5))
             sunLightEntity.orientation = simd_quatf(angle: -0.34, axis: [1, 0, 0]) * simd_quatf(angle: 0.95, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(
@@ -992,7 +998,7 @@ final class AtmosphereController {
                 color: UIColor(red: 0.46, green: 0.58, blue: 0.84, alpha: 1.0),
                 intensity: 5600
             ))
-            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 85, depthBias: 2.0))
+            sunLightEntity.components.set(DirectionalLightComponent.Shadow(maximumDistance: 56, depthBias: 1.8))
             sunLightEntity.orientation = simd_quatf(angle: -0.68, axis: [1, 0, 0]) * simd_quatf(angle: 0.40, axis: [0, 1, 0])
 
             fillLightEntity.components.set(DirectionalLightComponent(

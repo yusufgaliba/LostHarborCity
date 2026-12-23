@@ -125,9 +125,25 @@ final class LostHarborWorldController: ObservableObject {
         atmosphere.apply(weather: hud.weatherMode, materials: materials)
         vehiclePhysics.prepareIfNeeded()
 
-        // 3. Instantiate grounded player & immediate starter asphalt pad + Mafia Sedan
-        let exactSpawnY = city.fallbackDrivableHeight(at: spawnPoint) + 0.15
-        let safeSpawn = SIMD3<Float>(spawnPoint.x, exactSpawnY, spawnPoint.z)
+        // 3. Instantiate grounded player on Downtown Grand Avenue sidewalk overlooking Roundabout Monument & curb-parked Buick
+        var safeSpawn = SIMD3<Float>(spawnPoint.x, city.fallbackDrivableHeight(at: spawnPoint) + 0.16, spawnPoint.z)
+        if let grandAve = city.splines.first(where: { $0.kind == .grandBoulevard && $0.samples.count > 10 }) {
+            // Find the sample ~92m from the Downtown Roundabout Plaza along Grand Avenue
+            var bestIdx = 0
+            var bestErr: Float = .greatestFiniteMagnitude
+            for (idx, s) in grandAve.samples.enumerated() {
+                let d = hypot(s.position.x - CityWorldData.roundaboutCenter.x, s.position.z - CityWorldData.roundaboutCenter.y)
+                let err = abs(d - 92.0)
+                if err < bestErr && s.position.x > 0 {
+                    bestErr = err
+                    bestIdx = idx
+                }
+            }
+            let s = grandAve.samples[bestIdx]
+            let sidewalkPt = s.position + s.right * (s.roadHalfWidth + s.sidewalkWidth * 0.48)
+            safeSpawn = SIMD3<Float>(sidewalkPt.x, s.position.y + 0.12 + s.curbHeight + 0.06, sidewalkPt.z)
+            orbitYaw = atan2(s.tangent.x, s.tangent.z)
+        }
         safeSpawnPosition = safeSpawn
 
         let pc = PlayerCharacterController(city: city, spawnPosition: safeSpawn, initialYaw: orbitYaw)
@@ -333,6 +349,13 @@ final class LostHarborWorldController: ObservableObject {
                 hud.isDriving = false
                 hud.isPoliceVehicle = false
                 hud.sirenActive = false
+                orbitPitch = 0.24
+                input.steerLeft = 0
+                input.steerRight = 0
+                input.wheelSteerAxis = 0
+                input.throttle = 0
+                input.brake = 0
+                input.handbrake = false
             } else if let target = aiSystem.nearestEnterableVehicle(to: playerController.body.position(relativeTo: nil)) {
                 aiSystem.enterOrCarjackVehicle(target, player: playerController, weather: hud.weatherMode)
                 activePlayerVehicle = target
@@ -341,6 +364,9 @@ final class LostHarborWorldController: ObservableObject {
                 hud.isPoliceVehicle = target.vehicleClass == .policeCruiser
                 hud.headlightsOn = target.headlightsOn
                 hud.sirenActive = target.sirenActive
+                let carFwd = target.worldForward
+                orbitYaw = atan2(carFwd.x, carFwd.z)
+                orbitPitch = 0.19
             }
         }
 
@@ -390,11 +416,11 @@ final class LostHarborWorldController: ObservableObject {
             let fwd = car.worldForward
             focusHeading = atan2(fwd.x, fwd.z)
 
-            // Smoothly auto-align chase camera behind vehicle while moving if user isn't orbiting
-            if abs(input.cameraYawDelta) < 0.001 && car.speedMS > 2.2 {
-                let targetCamYaw = car.forwardSpeedMS < -1.5 ? wrapAngle(focusHeading + Float.pi) : focusHeading
-                let yawDiff = wrapAngle(targetCamYaw - orbitYaw)
-                orbitYaw = wrapAngle(orbitYaw + yawDiff * clampf(2.4 * dt, 0, 1))
+            // Responsively align chase camera behind rear bumper (NEVER flip 180 deg in front of hood while reversing!)
+            if abs(input.cameraYawDelta) < 0.001 && car.speedMS > 0.7 {
+                let alignRate: Float = car.forwardSpeedMS >= -0.4 ? 4.8 : 1.6
+                let yawDiff = wrapAngle(focusHeading - orbitYaw)
+                orbitYaw = wrapAngle(orbitYaw + yawDiff * (1.0 - exp(-alignRate * dt)))
             }
         } else {
             playerController.update(
@@ -624,30 +650,38 @@ final class LostHarborWorldController: ObservableObject {
         }
 
         hudSyncTimer += dt
-        guard hudSyncTimer >= 0.05 else { return } // 20 Hz UI updates keep RealityKit silky at 60 FPS
+        guard hudSyncTimer >= 0.083 else { return } // 12 Hz UI updates keep RealityKit silky at 60 FPS
         hudSyncTimer = 0
 
-        hud.playerPosition2D = SIMD2<Float>(focusPos.x, focusPos.z)
+        let pos2D = SIMD2<Float>(focusPos.x, focusPos.z)
+        hud.playerPosition2D = pos2D
         hud.playerHeading = activePlayerVehicle != nil ? focusHeading : orbitYaw
         hud.minimapBlips = blips
-        hud.districtName = city.district(at: hud.playerPosition2D).turkishName
-        hud.activeChunkCount = chunkStreamer.activeChunkCount
-        hud.wantedStars = aiSystem.wantedStars
-        hud.wantedCooldownProgress = aiSystem.wantedCooldownProgress
+
+        let distName = city.district(at: pos2D).turkishName
+        if hud.districtName != distName { hud.districtName = distName }
+        let chunkCnt = chunkStreamer.activeChunkCount
+        if hud.activeChunkCount != chunkCnt { hud.activeChunkCount = chunkCnt }
+        if hud.wantedStars != aiSystem.wantedStars { hud.wantedStars = aiSystem.wantedStars }
+        let coolProg = aiSystem.wantedCooldownProgress
+        if abs(hud.wantedCooldownProgress - coolProg) > 0.01 { hud.wantedCooldownProgress = coolProg }
 
         if let car = activePlayerVehicle {
-            hud.speedKMH = Int(round(car.speedMS * 3.6))
+            let kmh = Int(round(car.speedMS * 3.6))
+            if hud.speedKMH != kmh { hud.speedKMH = kmh }
             hud.rpmNormalized = clampf((car.rpm - 800.0) / 6000.0, 0.06, 1.0)
-            hud.currentGearLabel = car.currentGear == -1 ? "R" : (car.currentGear == 0 ? "N" : "\(car.currentGear)")
-            hud.vehicleHealth = car.health
-            hud.canEnterVehicle = false
+            let gearStr = car.currentGear == -1 ? "R" : (car.currentGear == 0 ? "N" : "\(car.currentGear)")
+            if hud.currentGearLabel != gearStr { hud.currentGearLabel = gearStr }
+            if abs(hud.vehicleHealth - car.health) > 0.01 { hud.vehicleHealth = car.health }
+            if hud.canEnterVehicle { hud.canEnterVehicle = false }
         } else {
-            hud.speedKMH = 0
+            if hud.speedKMH != 0 { hud.speedKMH = 0 }
             if let near = aiSystem.nearestEnterableVehicle(to: focusPos) {
-                hud.canEnterVehicle = true
+                if !hud.canEnterVehicle { hud.canEnterVehicle = true }
                 let verb = near.hasAIDriver ? "Çal" : "Bin"
-                hud.nearbyVehiclePrompt = "\(verb): \(near.vehicleClass.turkishName)"
-            } else {
+                let prompt = "\(verb): \(near.vehicleClass.turkishName)"
+                if hud.nearbyVehiclePrompt != prompt { hud.nearbyVehiclePrompt = prompt }
+            } else if hud.canEnterVehicle {
                 hud.canEnterVehicle = false
             }
         }

@@ -176,11 +176,11 @@ final class VehicleActor: Identifiable {
         let l = vehicleClass.targetLength
         let mass = vehicleClass.massKg
 
-        // Raised lower hull box shape with low friction so chassis clears road bumps & curbs without snagging or choking turns
-        let lowerHull = ShapeResource.generateBox(width: w * 0.90, height: h * 0.38, depth: l * 0.90)
-            .offsetBy(translation: SIMD3<Float>(0, h * 0.48, 0))
-        let cabinShape = ShapeResource.generateBox(width: w * 0.78, height: h * 0.34, depth: l * 0.46)
-            .offsetBy(translation: SIMD3<Float>(0, h * 0.80, -l * 0.04))
+        // Raised & beveled-clearance lower hull box with ultra-low friction so bumpers NEVER snag curbs, intersections, or bridge seams
+        let lowerHull = ShapeResource.generateBox(width: w * 0.86, height: h * 0.34, depth: l * 0.80)
+            .offsetBy(translation: SIMD3<Float>(0, h * 0.54, 0))
+        let cabinShape = ShapeResource.generateBox(width: w * 0.76, height: h * 0.32, depth: l * 0.44)
+            .offsetBy(translation: SIMD3<Float>(0, h * 0.82, -l * 0.04))
 
         chassis.components.set(CollisionComponent(
             shapes: [lowerHull, cabinShape],
@@ -192,24 +192,24 @@ final class VehicleActor: Identifiable {
         ))
 
         // Realistic automotive inertia tensor (balanced for responsive GTA IV / Mafia turn-in)
-        let ix = (mass / 12.0) * (h * h + l * l) * 1.15
-        let iy = (mass / 12.0) * (w * w + l * l) * 1.05
-        let iz = (mass / 12.0) * (w * w + h * h) * 1.12
+        let ix = (mass / 12.0) * (h * h + l * l) * 1.18
+        let iy = (mass / 12.0) * (w * w + l * l) * 1.02
+        let iz = (mass / 12.0) * (w * w + h * h) * 1.18
 
         // Lowered center of mass yields grounded planted handling with natural body roll (never flips easily)
         let massProps = PhysicsMassProperties(
             mass: mass,
             inertia: SIMD3<Float>(ix, iy, iz),
-            centerOfMass: (position: SIMD3<Float>(0, 0.26, 0.06), orientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
+            centerOfMass: (position: SIMD3<Float>(0, 0.22, 0.05), orientation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))
         )
 
         var body = PhysicsBodyComponent(
             massProperties: massProps,
-            material: .generate(staticFriction: 0.08, dynamicFriction: 0.06, restitution: 0.06),
+            material: .generate(staticFriction: 0.04, dynamicFriction: 0.04, restitution: 0.04),
             mode: .dynamic
         )
         body.linearDamping = 0.03
-        body.angularDamping = 0.42
+        body.angularDamping = 0.45
         body.isContinuousCollisionDetectionEnabled = true
         chassis.components.set(body)
         chassis.components.set(PhysicsMotionComponent())
@@ -525,16 +525,17 @@ final class VehicleActor: Identifiable {
         taillightMeshes.removeAll()
         visualContainer.addChild(clone)
 
-        // Re-create dynamic headlight spotlight beam so headlights still illuminate night streets
+        // Re-create dynamic headlight spotlight beam so headlights cast a broad warm road glow at night
         let beam = Entity()
-        beam.position = SIMD3<Float>(0, 0.72, vehicleClass.targetLength * 0.50)
-        beam.orientation = simd_quatf(angle: Float.pi, axis: [0, 1, 0]) * simd_quatf(angle: -0.14, axis: [1, 0, 0])
+        beam.position = SIMD3<Float>(0, 0.78, vehicleClass.targetLength * 0.48)
+        // RealityKit SpotLight points along local -Z, so rotate 180 deg around Y to point +Z forward!
+        beam.orientation = simd_quatf(angle: Float.pi, axis: [0, 1, 0]) * simd_quatf(angle: -0.07, axis: [1, 0, 0])
         beam.components.set(SpotLightComponent(
-            color: UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0),
+            color: UIColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1.0),
             intensity: 0,
-            innerAngleInDegrees: 24,
-            outerAngleInDegrees: 54,
-            attenuationRadius: 48
+            innerAngleInDegrees: 38,
+            outerAngleInDegrees: 72,
+            attenuationRadius: 40
         ))
         visualContainer.addChild(beam)
         headlightBeamEntity = beam
@@ -556,12 +557,12 @@ final class VehicleActor: Identifiable {
             proceduralWheelsRoot.isEnabled = false
         }
 
-        // Preserve police roof lightbar if this is a police cruiser
+        // Preserve police roof lightbar if this is a police cruiser (emissive pods only — zero dynamic PointLight overhead!)
         if vehicleClass == .policeCruiser {
             let roofY = vehicleClass.targetHeight + 0.04
             let redPod = ModelEntity(
                 mesh: MeshResource.generateBox(width: 0.44, height: 0.12, depth: 0.20, cornerRadius: 0.03),
-                materials: [MaterialCatalog.makeEmissive(color: .red, intensity: 0.4)]
+                materials: [Self.cachedPoliceRedOffMat]
             )
             redPod.position = SIMD3<Float>(0.28, roofY, 0.05)
             visualContainer.addChild(redPod)
@@ -569,70 +570,73 @@ final class VehicleActor: Identifiable {
 
             let bluePod = ModelEntity(
                 mesh: MeshResource.generateBox(width: 0.44, height: 0.12, depth: 0.20, cornerRadius: 0.03),
-                materials: [MaterialCatalog.makeEmissive(color: .systemBlue, intensity: 0.4)]
+                materials: [Self.cachedPoliceBlueOffMat]
             )
             bluePod.position = SIMD3<Float>(-0.28, roofY, 0.05)
             visualContainer.addChild(bluePod)
             policeBlueBar = bluePod
-
-            let strobe = Entity()
-            strobe.position = SIMD3<Float>(0, roofY + 0.6, 0.05)
-            strobe.components.set(PointLightComponent(color: .red, intensity: 0, attenuationRadius: 24))
-            visualContainer.addChild(strobe)
-            policeStrobeLight = strobe
+            policeStrobeLight = nil
         }
 
         setHeadlights(headlightsOn)
     }
 
+    // Shared static cached emissive materials (ZERO per-frame material allocations during 3-star chases!)
+    private static let cachedHeadlightOnMat = MaterialCatalog.makeEmissive(color: UIColor(red: 1.0, green: 0.96, blue: 0.86, alpha: 1.0), intensity: 4.0)
+    private static let cachedHeadlightOffMat = MaterialCatalog.makeEmissive(color: UIColor(red: 1.0, green: 0.96, blue: 0.86, alpha: 1.0), intensity: 0.25)
+    private static let cachedBrakeOnMat = MaterialCatalog.makeEmissive(color: UIColor(red: 0.98, green: 0.08, blue: 0.06, alpha: 1.0), intensity: 4.6)
+    private static let cachedBrakeDimMat = MaterialCatalog.makeEmissive(color: UIColor(red: 0.98, green: 0.08, blue: 0.06, alpha: 1.0), intensity: 1.4)
+    private static let cachedBrakeOffMat = MaterialCatalog.makeEmissive(color: UIColor(red: 0.98, green: 0.08, blue: 0.06, alpha: 1.0), intensity: 0.25)
+    private static let cachedPoliceRedOnMat = MaterialCatalog.makeEmissive(color: .red, intensity: 8.0)
+    private static let cachedPoliceRedOffMat = MaterialCatalog.makeEmissive(color: .red, intensity: 0.35)
+    private static let cachedPoliceBlueOnMat = MaterialCatalog.makeEmissive(color: .systemBlue, intensity: 8.0)
+    private static let cachedPoliceBlueOffMat = MaterialCatalog.makeEmissive(color: .systemBlue, intensity: 0.35)
+    private var lastStrobePhase: Int = -1
+
     func setHeadlights(_ on: Bool) {
         headlightsOn = on
-        let hlIntensity: Float = on ? 4.2 : 0.25
-        let hlMat = MaterialCatalog.makeEmissive(color: UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0), intensity: hlIntensity)
+        let hlMat = on ? Self.cachedHeadlightOnMat : Self.cachedHeadlightOffMat
         for m in headlightMeshes {
             m.model?.materials = [hlMat]
         }
         if let beam = headlightBeamEntity {
-            let spotIntensity: Float = (on && isPlayerControlled) ? 32000 : 0
+            let spotIntensity: Float = (on && isPlayerControlled) ? 14500 : 0
             beam.components.set(SpotLightComponent(
-                color: UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1.0),
+                color: UIColor(red: 1.0, green: 0.97, blue: 0.90, alpha: 1.0),
                 intensity: spotIntensity,
-                innerAngleInDegrees: 24,
-                outerAngleInDegrees: 54,
-                attenuationRadius: 50
+                innerAngleInDegrees: 38,
+                outerAngleInDegrees: 72,
+                attenuationRadius: 40
             ))
         }
     }
 
     func updateLightsAndDamageVFX(dt: Float) {
-        // Taillight brightness reacts to braking & headlights
+        // Taillight brightness reacts to braking & headlights (zero allocation)
         if brakeLightsLit != lastBrakeLightState {
             lastBrakeLightState = brakeLightsLit
-            let intensity: Float = brakeLightsLit ? 4.8 : (headlightsOn ? 1.5 : 0.25)
-            let mat = MaterialCatalog.makeEmissive(color: UIColor(red: 0.98, green: 0.08, blue: 0.06, alpha: 1.0), intensity: intensity)
+            let mat = brakeLightsLit ? Self.cachedBrakeOnMat : (headlightsOn ? Self.cachedBrakeDimMat : Self.cachedBrakeOffMat)
             for m in taillightMeshes {
                 m.model?.materials = [mat]
             }
         }
 
-        // Flashing Red / Blue Police Lightbar
+        // Flashing Red / Blue Police Lightbar (swap cached materials ONLY when strobe phase changes!)
         if vehicleClass == .policeCruiser, let redBar = policeRedBar, let blueBar = policeBlueBar {
             if sirenActive {
-                policeStrobeTimer += dt * 11.0
-                let phase = Int(policeStrobeTimer) % 4
-                let redOn = (phase == 0 || phase == 1)
-                redBar.model?.materials = [MaterialCatalog.makeEmissive(color: .red, intensity: redOn ? 7.5 : 0.3)]
-                blueBar.model?.materials = [MaterialCatalog.makeEmissive(color: .systemBlue, intensity: redOn ? 0.3 : 7.5)]
-                policeStrobeLight?.components.set(PointLightComponent(
-                    color: redOn ? .red : .systemBlue,
-                    intensity: 14000,
-                    attenuationRadius: 24
-                ))
-            } else if policeStrobeTimer > 0 {
+                policeStrobeTimer += dt * 10.0
+                let phase = Int(policeStrobeTimer) % 2
+                if phase != lastStrobePhase {
+                    lastStrobePhase = phase
+                    let redOn = (phase == 0)
+                    redBar.model?.materials = [redOn ? Self.cachedPoliceRedOnMat : Self.cachedPoliceRedOffMat]
+                    blueBar.model?.materials = [redOn ? Self.cachedPoliceBlueOffMat : Self.cachedPoliceBlueOnMat]
+                }
+            } else if lastStrobePhase != -1 {
+                lastStrobePhase = -1
                 policeStrobeTimer = 0
-                redBar.model?.materials = [MaterialCatalog.makeEmissive(color: .red, intensity: 0.3)]
-                blueBar.model?.materials = [MaterialCatalog.makeEmissive(color: .systemBlue, intensity: 0.3)]
-                policeStrobeLight?.components.set(PointLightComponent(color: .red, intensity: 0, attenuationRadius: 16))
+                redBar.model?.materials = [Self.cachedPoliceRedOffMat]
+                blueBar.model?.materials = [Self.cachedPoliceBlueOffMat]
             }
         }
 
@@ -802,11 +806,11 @@ final class VehiclePhysicsSystem {
         vehicle.forwardSpeedMS = forwardSpeed
         vehicle.speedMS = speedMag
 
-        // Responsive speed-sensitive steering (crisp turn-in at city speed, planted at highway speed)
-        let speedFactor = clampf(speedMag / 36.0, 0.0, 1.0)
-        let maxSteerAngle = lerpf(0.64, 0.25, speedFactor * 0.80)
+        // Responsive speed-sensitive steering (crisp turn-in at city speed + confident highway lane changes)
+        let speedFactor = clampf(speedMag / 38.0, 0.0, 1.0)
+        let maxSteerAngle = lerpf(0.66, 0.34, speedFactor * 0.72)
         let targetSteer = -command.steer * maxSteerAngle // +steer = right = negative angle around +Y
-        let steerRate: Float = abs(command.steer) > 0.05 ? 11.5 : 13.0
+        let steerRate: Float = abs(command.steer) > 0.05 ? 12.5 : 14.0
         vehicle.smoothedSteer = lerpf(vehicle.smoothedSteer, targetSteer, clampf(steerRate * dt, 0, 1))
 
         // Automatic 5-speed transmission + RPM calculation
@@ -1047,12 +1051,21 @@ final class VehiclePhysicsSystem {
             }
         }
 
-        // Gentle roll-over prevention stabilizer if tilted past 52 degrees so GTA IV cars stay fun & recoverable
-        if up.y < 0.62 {
+        // Anti-flip stabilizer & roll/pitch angular velocity clamp (keeps heavy GTA IV crashes grounded instead of barrel-rolling!)
+        if up.y < 0.78 {
             let rightingAxis = simd_cross(up, SIMD3<Float>(0, 1, 0))
             if simd_length_squared(rightingAxis) > 1e-4 {
-                chassis.addTorque(simd_normalize(rightingAxis) * (mass * 14.0), relativeTo: nil)
+                let strength: Float = up.y < 0.45 ? 24.0 : 14.5
+                chassis.addTorque(simd_normalize(rightingAxis) * (mass * strength), relativeTo: nil)
             }
+        }
+        let rollPitchSpeed = hypot(simd_dot(angVel, forward), simd_dot(angVel, right))
+        if rollPitchSpeed > 2.2 {
+            var dampedMotion = motion
+            let yawComp = up * simd_dot(angVel, up)
+            let rpComp = angVel - yawComp
+            dampedMotion.angularVelocity = yawComp + rpComp * (2.2 / rollPitchSpeed)
+            chassis.components.set(dampedMotion)
         }
 
         vehicle.tireSlipIntensity = lerpf(vehicle.tireSlipIntensity, speedMag > 4.5 ? maxSlip : 0, clampf(8.0 * dt, 0, 1))
